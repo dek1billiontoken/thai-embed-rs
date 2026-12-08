@@ -6,7 +6,7 @@ use std::fs;
 use std::process;
 use std::time::Instant;
 
-use thai_embed_core::{SemanticIndex, ThaiEmbedModel, TrainConfig};
+use thai_embed_core::{CharViterbiSegmenter, SegTrainConfig, SemanticIndex, ThaiEmbedModel, TrainConfig};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -25,6 +25,9 @@ fn print_usage() {
     println!("                                  Compute cosine similarity between two texts");
     println!("  similar [--model m.temb] <word> [top_k]");
     println!("                                  Find nearest neighbor words in vocabulary");
+    println!("  train-seg <pipe_corpus.txt> <out.tseg> [--epochs 20]");
+    println!("                                  Train Neural Character-Embedding + Viterbi segmenter");
+    println!("  seg [--model m.tseg] <text>     Segment raw Thai text using Character-Embedding + Viterbi");
     println!("  bench                           Run std::time::Instant throughput & latency benchmark");
     println!("  -V, --version                   Print version");
 }
@@ -200,6 +203,27 @@ fn cmd_bench() {
     println!("embed_sentence (8 toks)  : {:>6.2} µs/call ({:.0} sents/s)", sent_us, 1_000_000.0 / sent_us);
     println!("embed_char_window (w=5)  : {:>6.2} µs/call ({:.0} windows/s)", char_win_us, 1_000_000.0 / char_win_us);
     println!("SemanticIndex (1,000 doc): {:>6.2} µs/query ({:.0} QPS)", search_us, 1_000_000.0 / search_us);
+
+    let t_seg_train = Instant::now();
+    let seg = CharViterbiSegmenter::default_thai();
+    let seg_train_ms = t_seg_train.elapsed().as_secs_f64() * 1_000.0;
+    let seg_sample = "รัฐบาลและภาคเอกชนร่วมมือกันพัฒนาระบบประมวลผลภาษาไทยด้วยRustที่ทำงานเร็วและแม่นยำ".repeat(4);
+    let seg_chars = seg_sample.chars().count();
+    let seg_iters = 500;
+    let t_seg = Instant::now();
+    let mut seg_sink = 0usize;
+    for _ in 0..seg_iters {
+        seg_sink += seg.segment(&seg_sample).len();
+    }
+    let seg_secs = t_seg.elapsed().as_secs_f64();
+    let seg_chars_s = (seg_chars * seg_iters) as f64 / seg_secs;
+    if seg_sink == usize::MAX { println!("{seg_sink}"); }
+    println!(
+        "CharViterbiSegmenter     : {:.0} chars/s | train={:.1} ms | .tseg={:.1} KB",
+        seg_chars_s,
+        seg_train_ms,
+        seg.to_bytes().len() as f64 / 1024.0
+    );
 }
 
 fn main() {
@@ -285,6 +309,75 @@ fn main() {
             for (w, score) in model.most_similar(word, top_k) {
                 println!("{w:<18} {score:.4}");
             }
+        }
+        Some("train-seg") => {
+            let rest = args.get(2..).unwrap_or(&[]);
+            if let (Some(corpus_path), Some(out_path)) = (rest.first(), rest.get(1)) {
+                let mut cfg = SegTrainConfig::default();
+                let mut i = 2;
+                while i < rest.len() {
+                    if rest[i] == "--epochs" {
+                        if let Some(v) = rest.get(i + 1).and_then(|x| x.parse().ok()) {
+                            cfg.epochs = v;
+                            i += 1;
+                        }
+                    }
+                    i += 1;
+                }
+                let raw = match fs::read_to_string(corpus_path) {
+                    Ok(r) => r,
+                    Err(e) => {
+                        eprintln!("error: {e}");
+                        process::exit(1);
+                    }
+                };
+                let sents: Vec<Vec<&str>> = raw
+                    .lines()
+                    .map(|l| l.split('|').filter(|w| !w.is_empty()).collect::<Vec<_>>())
+                    .filter(|v| !v.is_empty())
+                    .collect();
+                let t0 = Instant::now();
+                let model = CharViterbiSegmenter::train(&sents, cfg);
+                let ms = t0.elapsed().as_secs_f64() * 1_000.0;
+                if let Err(e) = model.save_to_file(out_path) {
+                    eprintln!("error: {e}");
+                    process::exit(1);
+                }
+                println!("Trained {} sentences in {:.1} ms -> {}", sents.len(), ms, out_path);
+            } else {
+                print_usage();
+            }
+        }
+        Some("seg") => {
+            let rest = args.get(2..).unwrap_or(&[]);
+            let mut model_path: Option<&str> = None;
+            let mut parts: Vec<&str> = Vec::new();
+            let mut i = 0;
+            while i < rest.len() {
+                if rest[i] == "--model" {
+                    model_path = rest.get(i + 1).map(String::as_str);
+                    i += 1;
+                } else {
+                    parts.push(rest[i].as_str());
+                }
+                i += 1;
+            }
+            let text = parts.join(" ");
+            if text.is_empty() {
+                print_usage();
+                return;
+            }
+            let model = match model_path {
+                Some(mp) => match CharViterbiSegmenter::load_from_file(mp) {
+                    Ok(m) => m,
+                    Err(e) => {
+                        eprintln!("error: {e}");
+                        process::exit(1);
+                    }
+                },
+                None => CharViterbiSegmenter::default_thai(),
+            };
+            println!("{}", model.segment(&text).join(" | "));
         }
         Some("bench") => cmd_bench(),
         Some(other) => {
