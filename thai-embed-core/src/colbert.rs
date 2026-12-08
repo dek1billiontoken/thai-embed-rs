@@ -1,7 +1,9 @@
 //! ColBERT-style Late Interaction (`MaxSim`) Multi-Vector Index with `int8` token quantization
 //! and local contextual negation/order encoding (100% pure Rust `std` only).
 
+use crate::chunker::{chunk_text, ChunkConfig};
 use crate::hybrid::{FusionMode, HybridIndex};
+use crate::segmenter::CharViterbiSegmenter;
 use crate::math::{dot, l2_normalize_in_place};
 use crate::model::ThaiEmbedModel;
 
@@ -157,6 +159,26 @@ impl ColbertIndex {
             .collect();
         self.docs.push(text.to_owned());
         self.doc_tokens.push(q_vecs);
+    }
+
+    /// Chunks a raw unsegmented long Thai document, segments each chunk with
+    /// [`CharViterbiSegmenter`], and indexes every chunk into Stage 1 + Stage 2.
+    ///
+    /// Returns the number of chunks indexed.
+    pub fn add_long_document(
+        &mut self,
+        model: &ThaiEmbedModel,
+        segmenter: &CharViterbiSegmenter,
+        raw_text: &str,
+        config: ChunkConfig,
+    ) -> usize {
+        let chunks = chunk_text(raw_text, config);
+        let count = chunks.len();
+        for ch in chunks {
+            let tokens = segmenter.segment(ch.text);
+            self.add_document(model, ch.text, &tokens);
+        }
+        count
     }
 
     /// Runs 2-stage Retrieve-then-Rerank:

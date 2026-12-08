@@ -55,7 +55,10 @@ thai-embed seg --model best.tseg "เราพัฒนาระบบภาษ�
 thai-embed eval-seg best.tseg best2010_test.txt
 
 # Translate Thai Royal Vocabulary (คำราชาศัพท์) -> Common Thai
-thai-embed royal "เสด็จพระราชดำเนิน ไป เสวย พระกระยาหาร ที่ พระตำหนัก" 
+thai-embed royal "เสด็จพระราชดำเนิน ไป เสวย พระกระยาหาร ที่ พระตำหนัก"
+
+# Split long Thai documents into sentence-aware overlapping RAG chunks (zero-copy)
+thai-embed chunk --max 500 --overlap 100 "ข้อความยาวภาษาไทย..."  
 ```
 
 ## Benchmark (Release Build, 1 CPU Core, `dim=64`, `buckets=4096`)
@@ -67,7 +70,8 @@ thai-embed royal "เสด็จพระราชดำเนิน ไป เ
 | `embed_sentence` (8 tokens, IDF-weighted) | **3.81 µs** | **~262.8K sents/s** |
 | `SemanticIndex::search` (1,000 docs, Top-5) | **58.75 µs** | **~17,021 QPS** |
 | `HybridIndex::search` (Dense + BM25 + RRF, 1K docs) | **138.17 µs** | **~7,237 QPS** |
-| `ColbertIndex::search` (Hybrid -> Top-20 `int8` MaxSim) | **117.87 µs** | **~8,484 QPS** |
+| `ColbertIndex::search` (Hybrid -> Top-20 `int8` MaxSim) | **118.80 µs** | **~8,417 QPS** |
+| `chunk_text` (111 KB / 41,600 chars, zero-copy) | **0.17 ms** | **~634.4 MB/s** (120 chunks) |
 | `CharViterbiSegmenter` (1 thread, Polyak + Viterbi) | **~1.87 µs/char** | **~534.5K chars/s** (`.tseg` = 111.3 KB) |
 | `CharViterbiSegmenter` (multi-core `std::thread::scope`) | — | **~1.07M chars/s** |
 | Binary `.temb` size (`f32` vs `int8`) | — | 1,052.9 KB -> **281.5 KB (3.74× smaller)** |

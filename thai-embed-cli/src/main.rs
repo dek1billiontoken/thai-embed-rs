@@ -6,7 +6,7 @@ use std::fs;
 use std::process;
 use std::time::Instant;
 
-use thai_embed_core::{royal_to_common, CharViterbiSegmenter, ColbertIndex, FusionMode, HybridIndex, SegTrainConfig, SemanticIndex, ThaiEmbedModel, TrainConfig};
+use thai_embed_core::{chunk_text, royal_to_common, CharViterbiSegmenter, ChunkConfig, ColbertIndex, FusionMode, HybridIndex, SegTrainConfig, SemanticIndex, ThaiEmbedModel, TrainConfig};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -30,6 +30,8 @@ fn print_usage() {
     println!("  seg [--model m.tseg] <text>     Segment raw Thai text using Character-Embedding + Viterbi");
     println!("  eval-seg <model.tseg> <test.txt> Evaluate word Precision/Recall/F1 on `|`-delimited test file");
     println!("  royal <tokenized_text>          Translate Thai Royal Vocabulary (คำราชาศัพท์) to common Thai");
+    println!("  chunk [--max 500] [--overlap 100] <text>");
+    println!("                                  Split long Thai text into sentence-aware RAG chunks");
     println!("  bench                           Run std::time::Instant throughput & latency benchmark");
     println!("  -V, --version                   Print version");
 }
@@ -241,6 +243,23 @@ fn cmd_bench() {
     }
     let col_us = (t_col.elapsed().as_secs_f64() * 1_000_000.0) / 1_000.0;
     println!("Colbert MaxSim (1K->20)  : {:>6.2} µs/query ({:.0} QPS)", col_us, 1_000_000.0 / col_us);
+
+    // 100 KB long-document chunking benchmark
+    let long_para = "รัฐบาลและภาคเอกชนร่วมมือกันพัฒนาระบบประมวลผลภาษาไทยด้วยภาษา Rust อย่างรวดเร็วครับ          วิศวกรออกแบบโครงสร้างข้อมูลเพื่อรองรับเอกสารขนาดใหญ่และค้นหาแบบ Hybrid แล้ว         เสด็จพระราชดำเนินไปเสวยพระกระยาหารที่พระตำหนักและเยี่ยมประชาชนในจังหวัดเชียงใหม่ครับ
+";
+    let long_doc = long_para.repeat(160); // ~110 KB (~38,000+ chars)
+    let t_ch = Instant::now();
+    let chunks = chunk_text(&long_doc, ChunkConfig::default());
+    let ch_ms = t_ch.elapsed().as_secs_f64() * 1_000.0;
+    let ch_mb_s = (long_doc.len() as f64 / (1024.0 * 1024.0)) / (ch_ms / 1_000.0).max(1e-9);
+    println!(
+        "Long-doc chunk (~{:.0} KB) : {:.2} ms ({:.1} MB/s) -> {} chunks ({} chars)",
+        long_doc.len() as f64 / 1024.0,
+        ch_ms,
+        ch_mb_s,
+        chunks.len(),
+        long_doc.chars().count()
+    );
 
     let t_seg_train = Instant::now();
     let seg = CharViterbiSegmenter::default_thai();
@@ -470,6 +489,38 @@ fn main() {
             } else {
                 let toks = split_tokens(&text);
                 println!("{}", royal_to_common(&toks).join(" "));
+            }
+        }
+        Some("chunk") => {
+            let rest = args.get(2..).unwrap_or(&[]);
+            let mut cfg = ChunkConfig::default();
+            let mut parts: Vec<&str> = Vec::new();
+            let mut i = 0;
+            while i < rest.len() {
+                match rest[i].as_str() {
+                    "--max" => {
+                        if let Some(v) = rest.get(i + 1).and_then(|x| x.parse().ok()) {
+                            cfg.max_chars = v;
+                            i += 1;
+                        }
+                    }
+                    "--overlap" => {
+                        if let Some(v) = rest.get(i + 1).and_then(|x| x.parse().ok()) {
+                            cfg.overlap_chars = v;
+                            i += 1;
+                        }
+                    }
+                    s => parts.push(s),
+                }
+                i += 1;
+            }
+            let text = parts.join(" ");
+            if text.is_empty() {
+                print_usage();
+            } else {
+                for ch in chunk_text(&text, cfg) {
+                    println!("[chunk {} | {}..{}] {}", ch.index, ch.byte_start, ch.byte_end, ch.text);
+                }
             }
         }
         Some("bench") => cmd_bench(),
