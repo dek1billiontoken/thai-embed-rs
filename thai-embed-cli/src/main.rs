@@ -186,9 +186,6 @@ fn cmd_bench() {
     }
     let search_us = (t3.elapsed().as_secs_f64() * 1_000_000.0) / 1_000.0;
 
-    if sink.is_nan() {
-        println!("sink={sink}");
-    }
 
     println!(
         "=== thai-embed Benchmark (dim={}, vocab={}, buckets={}) ===",
@@ -274,7 +271,7 @@ fn cmd_bench() {
     }
     let seg_secs = t_seg.elapsed().as_secs_f64();
     let seg_chars_s = (seg_chars * seg_iters) as f64 / seg_secs;
-    if seg_sink == usize::MAX { println!("{seg_sink}"); }
+    if seg_sink == usize::MAX || sink.is_nan() { println!("{seg_sink} {sink}"); }
     let batch_lines: Vec<&str> = vec![seg_sample.as_str(); 500];
     let t_par = Instant::now();
     let par_res = seg.segment_batch(&batch_lines, 0);
