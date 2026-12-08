@@ -212,9 +212,7 @@ impl ThaiEmbedModel {
                         };
 
                         // Average input word + subword vectors into `hidden`
-                        for h in &mut hidden {
-                            *h = 0.0;
-                        }
+                        hidden.fill(0.0);
                         for &row in rows {
                             let base = row * dim;
                             if let Some(src) = input_vecs.get(base..base + dim) {
@@ -227,9 +225,7 @@ impl ThaiEmbedModel {
                             *h *= inv_count;
                         }
 
-                        for g in &mut grad {
-                            *g = 0.0;
-                        }
+                        grad.fill(0.0);
 
                         // 1 positive + K negative samples
                         for sample_idx in 0..=config.negative_samples {
@@ -335,9 +331,7 @@ impl ThaiEmbedModel {
 
     /// Writes a unit-normalized word embedding into `out` (length must equal `self.dim()`).
     pub fn embed_word_into(&self, word: &str, out: &mut [f32]) {
-        for x in out.iter_mut() {
-            *x = 0.0;
-        }
+        out.fill(0.0);
         let w = word.trim();
         if w.is_empty() || out.len() != self.dim {
             return;
@@ -534,9 +528,7 @@ impl ThaiEmbedModel {
         let mut u = vec![1.0 / (self.dim as f32).sqrt(); self.dim];
         let mut next_u = vec![0.0f32; self.dim];
         for _ in 0..8 {
-            for x in &mut next_u {
-                *x = 0.0;
-            }
+            next_u.fill(0.0);
             for id in 0..n {
                 let base = id * self.dim;
                 if let Some(row) = self.input_vecs.get(base..base + self.dim) {

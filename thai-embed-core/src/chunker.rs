@@ -46,36 +46,39 @@ fn collect_sentence_spans(text: &str) -> Vec<(usize, usize)> {
 
     while let Some((idx, ch)) = iter.next() {
         let next_idx = idx + ch.len_utf8();
-        let is_break = if ch == '\n' {
-            true
-        } else if matches!(ch, '!' | '?' | '！' | '？') {
-            true
-        } else if ch == '.' {
-            let prev_digit = text
-                .get(..idx)
-                .and_then(|s| s.chars().next_back())
-                .map_or(false, |c| c.is_ascii_digit());
-            let next_ws = iter
-                .peek()
-                .map_or(true, |&(_, nc)| nc.is_whitespace());
-            !prev_digit && next_ws
-        } else if ch == ' ' || ch == '\t' {
-            let mut ws_count = 1usize;
-            while let Some(&(_, wc)) = iter.peek() {
-                if wc == ' ' || wc == '\t' {
-                    ws_count += 1;
-                    iter.next();
-                } else {
-                    break;
-                }
+        let is_break = match ch {
+            '\n' | '!' | '?' | '！' | '？' => true,
+            '.' => {
+                let prev_digit = matches!(
+                    text.get(..idx).and_then(|s| s.chars().next_back()),
+                    Some(c) if c.is_ascii_digit()
+                );
+                let next_ws = match iter.peek() {
+                    Some(&(_, nc)) => nc.is_whitespace(),
+                    None => true,
+                };
+                !prev_digit && next_ws
             }
-            ws_count >= 2
-                || text.get(start..idx).map_or(false, |seg| {
-                    let trimmed = seg.trim_end();
-                    ENDING_PARTICLES.iter().any(|p| trimmed.ends_with(p))
-                })
-        } else {
-            false
+            ' ' | '\t' => {
+                let mut ws_count = 1usize;
+                while let Some(&(_, wc)) = iter.peek() {
+                    if wc == ' ' || wc == '\t' {
+                        ws_count += 1;
+                        iter.next();
+                    } else {
+                        break;
+                    }
+                }
+                let ends_particle = match text.get(start..idx) {
+                    Some(seg) => {
+                        let trimmed = seg.trim_end();
+                        ENDING_PARTICLES.iter().any(|p| trimmed.ends_with(p))
+                    }
+                    None => false,
+                };
+                ws_count >= 2 || ends_particle
+            }
+            _ => false,
         };
 
         if is_break {

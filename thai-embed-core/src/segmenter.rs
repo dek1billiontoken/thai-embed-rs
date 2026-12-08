@@ -234,10 +234,9 @@ impl CharViterbiSegmenter {
 
                 emissions.clear();
                 emissions.reserve(n);
-                for pos in 0..n {
+                for (pos, &g) in gold.iter().enumerate().take(n) {
                     model.build_input(chars, pos, &mut x_buf);
                     let mut em = model.forward_pos(&x_buf, &mut h_buf);
-                    let g = gold[pos];
                     em[1 - g] += config.margin;
                     emissions.push(em);
                 }
@@ -279,9 +278,7 @@ impl CharViterbiSegmenter {
                         model.w2[p * hidden_dim + j] -= lr * hj;
                     }
 
-                    for d in &mut dx_buf {
-                        *d = 0.0;
-                    }
+                    dx_buf.fill(0.0);
                     for j in 0..hidden_dim {
                         let grad_h = dh_buf[j];
                         if grad_h == 0.0 {
@@ -363,9 +360,7 @@ impl CharViterbiSegmenter {
 
     #[inline]
     fn build_input(&self, chars: &[char], pos: usize, out: &mut [f32]) {
-        for v in out.iter_mut() {
-            *v = 0.0;
-        }
+        out.fill(0.0);
         let win_width = 2 * self.radius + 1;
         let c_mask = self.char_buckets - 1;
         let b_mask = self.bigram_buckets - 1;
@@ -474,14 +469,14 @@ impl CharViterbiSegmenter {
         }
 
         let mut emit = self.b2;
-        for state in 0..2 {
+        for (state, emit_slot) in emit.iter_mut().enumerate() {
             let base = state * self.hidden_dim;
             if let Some(row) = self.w2.get(base..base + self.hidden_dim) {
                 let mut acc = 0.0f32;
                 for (&w, &hv) in row.iter().zip(h_out.iter()) {
                     acc += w * hv;
                 }
-                emit[state] += acc;
+                *emit_slot += acc;
             }
         }
         emit
