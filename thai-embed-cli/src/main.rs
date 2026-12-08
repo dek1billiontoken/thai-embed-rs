@@ -34,7 +34,7 @@ fn print_usage() {
     println!("                                  Compute cosine similarity between two texts");
     println!("  similar [--model m.temb] <word> [top_k]");
     println!("                                  Find nearest neighbor words in vocabulary");
-    println!("  train-seg <pipe_corpus.txt> <out.tseg> [--epochs 20]");
+    println!("  train-seg <pipe_corpus.txt> <out.tseg> [--epochs 25] [--hidden 64] [--radius 3] [--char-dim 16] [--bigram-dim 16] [--char-buckets 1024] [--bigram-buckets 16384]");
     println!(
         "                                  Train Neural Character-Embedding + Viterbi segmenter"
     );
@@ -474,11 +474,20 @@ fn main() {
                 let mut cfg = SegTrainConfig::default();
                 let mut i = 2;
                 while i < rest.len() {
-                    if rest[i] == "--epochs" {
-                        if let Some(v) = rest.get(i + 1).and_then(|x| x.parse().ok()) {
-                            cfg.epochs = v;
-                            i += 1;
-                        }
+                    let v: Option<usize> = rest.get(i + 1).and_then(|x| x.parse().ok());
+                    let slot = match rest[i].as_str() {
+                        "--epochs" => Some(&mut cfg.epochs),
+                        "--hidden" => Some(&mut cfg.hidden_dim),
+                        "--radius" => Some(&mut cfg.radius),
+                        "--char-dim" => Some(&mut cfg.char_dim),
+                        "--bigram-dim" => Some(&mut cfg.bigram_dim),
+                        "--char-buckets" => Some(&mut cfg.char_buckets),
+                        "--bigram-buckets" => Some(&mut cfg.bigram_buckets),
+                        _ => None,
+                    };
+                    if let (Some(slot), Some(v)) = (slot, v) {
+                        *slot = v;
+                        i += 1;
                     }
                     i += 1;
                 }

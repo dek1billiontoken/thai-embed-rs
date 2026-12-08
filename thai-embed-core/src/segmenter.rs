@@ -39,15 +39,15 @@ pub struct SegEvalMetrics {
 pub struct SegTrainConfig {
     /// Dimension of each character embedding (default: 16).
     pub char_dim: usize,
-    /// Dimension of each character bigram embedding (default: 8).
+    /// Dimension of each character bigram embedding (default: 16).
     pub bigram_dim: usize,
-    /// Context window radius around the center character (default: 2 -> 5-char window).
+    /// Context window radius around the center character (default: 3 -> 7-char window).
     pub radius: usize,
-    /// Hidden layer width of the MLP (default: 32).
+    /// Hidden layer width of the MLP (default: 64).
     pub hidden_dim: usize,
-    /// Power-of-two hash buckets for single characters (default: 512).
+    /// Power-of-two hash buckets for single characters (default: 1024).
     pub char_buckets: usize,
-    /// Power-of-two hash buckets for character bigrams (default: 2048).
+    /// Power-of-two hash buckets for character bigrams (default: 16384).
     pub bigram_buckets: usize,
     /// Training epochs (default: 25).
     pub epochs: usize,
@@ -65,11 +65,11 @@ impl Default for SegTrainConfig {
     fn default() -> Self {
         Self {
             char_dim: 16,
-            bigram_dim: 8,
-            radius: 2,
-            hidden_dim: 32,
-            char_buckets: 512,
-            bigram_buckets: 2048,
+            bigram_dim: 16,
+            radius: 3,
+            hidden_dim: 64,
+            char_buckets: 1024,
+            bigram_buckets: 16384,
             epochs: 25,
             learning_rate: 0.03,
             margin: 0.5,
