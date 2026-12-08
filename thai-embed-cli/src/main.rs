@@ -28,6 +28,7 @@ fn print_usage() {
     println!("  train-seg <pipe_corpus.txt> <out.tseg> [--epochs 20]");
     println!("                                  Train Neural Character-Embedding + Viterbi segmenter");
     println!("  seg [--model m.tseg] <text>     Segment raw Thai text using Character-Embedding + Viterbi");
+    println!("  eval-seg <model.tseg> <test.txt> Evaluate word Precision/Recall/F1 on `|`-delimited test file");
     println!("  bench                           Run std::time::Instant throughput & latency benchmark");
     println!("  -V, --version                   Print version");
 }
@@ -218,11 +219,21 @@ fn cmd_bench() {
     let seg_secs = t_seg.elapsed().as_secs_f64();
     let seg_chars_s = (seg_chars * seg_iters) as f64 / seg_secs;
     if seg_sink == usize::MAX { println!("{seg_sink}"); }
+    let batch_lines: Vec<&str> = vec![seg_sample.as_str(); 500];
+    let t_par = Instant::now();
+    let par_res = seg.segment_batch(&batch_lines, 0);
+    let par_secs = t_par.elapsed().as_secs_f64();
+    let par_chars_s = (seg_chars * batch_lines.len()) as f64 / par_secs;
+    if par_res.is_empty() { println!("empty"); }
     println!(
-        "CharViterbiSegmenter     : {:.0} chars/s | train={:.1} ms | .tseg={:.1} KB",
+        "CharViterbi (1 thread)   : {:.0} chars/s | train={:.1} ms | .tseg={:.1} KB",
         seg_chars_s,
         seg_train_ms,
         seg.to_bytes().len() as f64 / 1024.0
+    );
+    println!(
+        "CharViterbi (multi-core) : {:.0} chars/s (std::thread::scope)",
+        par_chars_s
     );
 }
 
@@ -378,6 +389,42 @@ fn main() {
                 None => CharViterbiSegmenter::default_thai(),
             };
             println!("{}", model.segment(&text).join(" | "));
+        }
+        Some("eval-seg") => {
+            let rest = args.get(2..).unwrap_or(&[]);
+            if let (Some(model_path), Some(test_path)) = (rest.first(), rest.get(1)) {
+                let model = match CharViterbiSegmenter::load_from_file(model_path) {
+                    Ok(m) => m,
+                    Err(e) => {
+                        eprintln!("error: {e}");
+                        process::exit(1);
+                    }
+                };
+                let raw = match fs::read_to_string(test_path) {
+                    Ok(r) => r,
+                    Err(e) => {
+                        eprintln!("error: {e}");
+                        process::exit(1);
+                    }
+                };
+                let gold: Vec<Vec<&str>> = raw
+                    .lines()
+                    .map(|l| l.split('|').filter(|w| !w.is_empty()).collect::<Vec<_>>())
+                    .filter(|v| !v.is_empty())
+                    .collect();
+                let m = model.evaluate(&gold);
+                println!(
+                    "Precision: {:.2}% | Recall: {:.2}% | Word F1: {:.2}% (TP={}/{}, Gold={})",
+                    m.precision * 100.0,
+                    m.recall * 100.0,
+                    m.f1 * 100.0,
+                    m.true_positives,
+                    m.predicted_count,
+                    m.gold_count
+                );
+            } else {
+                print_usage();
+            }
         }
         Some("bench") => cmd_bench(),
         Some(other) => {

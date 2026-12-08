@@ -1,6 +1,6 @@
 # thai-embed (Pure Rust, Zero-Dependency Thai Embeddings)
 
-A **100% Pure Rust (`std` only)** Thai Subword, Character & Sentence Embedding Engine built with **zero external crates** — ~511 KB standalone binary, FastText-style Skip-gram Negative Sampling (SGNS) trainer, `int8` symmetric quantization (3.7× smaller `.temb` models), character-window embeddings for Thai word segmenters, and a fast L2-normalized `SemanticIndex` for Thai RAG / search.
+A **100% Pure Rust (`std` only)** Thai Subword, Character & Sentence Embedding Engine built with **zero external crates** — ~567 KB standalone binary, FastText-style Skip-gram Negative Sampling (SGNS) trainer, `int8` symmetric quantization (3.7× smaller `.temb` models), character-window embeddings for Thai word segmenters, and a fast L2-normalized `SemanticIndex` for Thai RAG / search.
 
 ## Features
 
@@ -14,7 +14,7 @@ A **100% Pure Rust (`std` only)** Thai Subword, Character & Sentence Embedding E
 ## Installation
 
 ```bash
-# Install standalone CLI (~511 KB)
+# Install standalone CLI (~567 KB)
 cargo install --git https://github.com/dek1billiontoken/thai-embed thai-embed-cli
 ```
 
@@ -44,6 +44,7 @@ thai-embed similar Rust 5
 # Train & run Pure Rust Neural Character-Embedding + Viterbi Word Segmenter (pipe-delimited corpus)
 thai-embed train-seg best2010_pipe.txt best.tseg --epochs 15
 thai-embed seg --model best.tseg "เราพัฒนาระบบภาษาไทยด้วยRust"
+thai-embed eval-seg best.tseg best2010_test.txt
 ```
 
 ## Benchmark (Release Build, 1 CPU Core, `dim=64`, `buckets=4096`)
@@ -54,7 +55,8 @@ thai-embed seg --model best.tseg "เราพัฒนาระบบภาษ�
 | `embed_word` (FastText subword) | **0.52 µs** | **~1.94M words/s** |
 | `embed_sentence` (8 tokens, IDF-weighted) | **3.81 µs** | **~262.8K sents/s** |
 | `SemanticIndex::search` (1,000 docs, Top-5) | **59.28 µs** | **~16,868 QPS** |
-| `CharViterbiSegmenter` (Neural Char+Bigram+Viterbi) | **~1.86 µs/char** | **~536.7K chars/s** (`.tseg` = 111.3 KB) |
+| `CharViterbiSegmenter` (1 thread, Polyak + Viterbi) | **~1.87 µs/char** | **~534.5K chars/s** (`.tseg` = 111.3 KB) |
+| `CharViterbiSegmenter` (multi-core `std::thread::scope`) | — | **~1.07M chars/s** |
 | Binary `.temb` size (`f32` vs `int8`) | — | 1,052.9 KB -> **281.5 KB (3.74× smaller)** |
 
 ## License
