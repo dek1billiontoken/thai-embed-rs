@@ -6,7 +6,7 @@ use std::fs;
 use std::process;
 use std::time::Instant;
 
-use thai_embed_core::{CharViterbiSegmenter, FusionMode, HybridIndex, SegTrainConfig, SemanticIndex, ThaiEmbedModel, TrainConfig};
+use thai_embed_core::{royal_to_common, CharViterbiSegmenter, ColbertIndex, FusionMode, HybridIndex, SegTrainConfig, SemanticIndex, ThaiEmbedModel, TrainConfig};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -29,6 +29,7 @@ fn print_usage() {
     println!("                                  Train Neural Character-Embedding + Viterbi segmenter");
     println!("  seg [--model m.tseg] <text>     Segment raw Thai text using Character-Embedding + Viterbi");
     println!("  eval-seg <model.tseg> <test.txt> Evaluate word Precision/Recall/F1 on `|`-delimited test file");
+    println!("  royal <tokenized_text>          Translate Thai Royal Vocabulary (คำราชาศัพท์) to common Thai");
     println!("  bench                           Run std::time::Instant throughput & latency benchmark");
     println!("  -V, --version                   Print version");
 }
@@ -222,6 +223,24 @@ fn cmd_bench() {
     }
     let hyb_us = (t_hyb.elapsed().as_secs_f64() * 1_000_000.0) / 1_000.0;
     println!("HybridIndex RRF (1K doc) : {:>6.2} µs/query ({:.0} QPS)", hyb_us, 1_000_000.0 / hyb_us);
+
+    let mut cidx = ColbertIndex::new(model.dim());
+    for i in 0..1_000 {
+        if i % 3 == 0 {
+            cidx.add_document(&model, "tech", &["เขียน", "โปรแกรม", "Rust", "ซอฟต์แวร์", "ฐานข้อมูล"]);
+        } else if i % 3 == 1 {
+            cidx.add_document(&model, "royal", &["เสวย", "พระกระยาหาร", "ที่", "พระตำหนัก"]);
+        } else {
+            cidx.add_document(&model, "travel", &["ขึ้น", "รถไฟฟ้า", "ไป", "สนามบิน"]);
+        }
+    }
+    let t_col = Instant::now();
+    for _ in 0..1_000 {
+        let hits = cidx.search(&model, &["กิน", "อาหาร", "บ้าน"], 5, 20);
+        sink += hits.first().map_or(0.0, |h| h.score);
+    }
+    let col_us = (t_col.elapsed().as_secs_f64() * 1_000_000.0) / 1_000.0;
+    println!("Colbert MaxSim (1K->20)  : {:>6.2} µs/query ({:.0} QPS)", col_us, 1_000_000.0 / col_us);
 
     let t_seg_train = Instant::now();
     let seg = CharViterbiSegmenter::default_thai();
@@ -442,6 +461,15 @@ fn main() {
                 );
             } else {
                 print_usage();
+            }
+        }
+        Some("royal") => {
+            let text = args.get(2..).map(|s| s.join(" ")).unwrap_or_default();
+            if text.is_empty() {
+                print_usage();
+            } else {
+                let toks = split_tokens(&text);
+                println!("{}", royal_to_common(&toks).join(" "));
             }
         }
         Some("bench") => cmd_bench(),

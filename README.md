@@ -9,7 +9,9 @@ A **100% Pure Rust (`std` only)** Thai Subword, Character & Sentence Embedding E
 - **Character-Window Embeddings (`embed_char_window`):** Ready to plug directly into character-level Thai word segmenters (e.g., to boost F1 on BEST2010 / PUD) at **~2.84M windows/sec** on 1 CPU core.
 - **Fast Pure Rust SGNS Trainer:** Precomputed 1,024-entry `SigmoidTable`, unigram^0.75 negative sampling, linear LR decay, and deterministic xorshift64 PRNG.
 - **Compact `.temb` Binary Format (`f32` & `int8`):** Save/load trained models with per-row symmetric `int8` quantization (~3.74× smaller with >0.99 cosine fidelity).
-- **Hybrid Retrieval (`HybridIndex` — Dense + Sparse BM25 + RRF):** BGE-M3-inspired hybrid search fusing SIF-weighted dense cosine similarity with an inverted BM25 index via Reciprocal Rank Fusion (~7,286 QPS over 1,000 docs).
+- **ColBERT-Style Late Interaction (`ColbertIndex` — `MaxSim` + `int8` Multi-Vector Reranker):** 2-stage Retrieve-then-Rerank (`HybridIndex` -> Top-20 `int8` token-level `MaxSim`) with local contextual window & Thai/dialect negation polarity handling (~8,484 QPS over 1,000 docs).
+- **Thai Royal Vocabulary (`คำราชาศัพท์` — `royal.rs`):** Built-in sorted lexicon (`O(log m)` binary search) and automatic vector-space alignment (`เสวย ↔ กิน`, `พระกระยาหาร ↔ อาหาร`, `ทรงพระประชวร ↔ ป่วย`, `เสด็จพระราชดำเนิน ↔ เดินทาง`).
+- **Hybrid Retrieval (`HybridIndex` — Dense + Sparse BM25 + RRF):** BGE-M3-inspired hybrid search fusing SIF-weighted dense cosine similarity with an inverted BM25 index via Reciprocal Rank Fusion (~7,237 QPS over 1,000 docs).
 - **Cross-Lingual (Thai↔English) & Cross-Dialect Alignment (`align_pairs`) + All-but-the-Top PCA (`remove_top_pc`):** Eliminates SGNS anisotropy and aligns English (`software`, `database`) and regional Thai (`แซ่บ`, `หรอย`, `ลำ`) into the same vector space.
 - **In-Memory `SemanticIndex`:** Flat row-major L2-normalized Top-K cosine similarity search (~17,021 QPS over 1,000 docs on 1 CPU core).
 
@@ -47,6 +49,9 @@ thai-embed similar Rust 5
 thai-embed train-seg best2010_pipe.txt best.tseg --epochs 15
 thai-embed seg --model best.tseg "เราพัฒนาระบบภาษาไทยด้วยRust"
 thai-embed eval-seg best.tseg best2010_test.txt
+
+# Translate Thai Royal Vocabulary (คำราชาศัพท์) -> Common Thai
+thai-embed royal "เสด็จพระราชดำเนิน ไป เสวย พระกระยาหาร ที่ พระตำหนัก" 
 ```
 
 ## Benchmark (Release Build, 1 CPU Core, `dim=64`, `buckets=4096`)
@@ -57,7 +62,8 @@ thai-embed eval-seg best.tseg best2010_test.txt
 | `embed_word` (FastText subword) | **0.52 µs** | **~1.94M words/s** |
 | `embed_sentence` (8 tokens, IDF-weighted) | **3.81 µs** | **~262.8K sents/s** |
 | `SemanticIndex::search` (1,000 docs, Top-5) | **58.75 µs** | **~17,021 QPS** |
-| `HybridIndex::search` (Dense + BM25 + RRF, 1K docs) | **137.26 µs** | **~7,286 QPS** |
+| `HybridIndex::search` (Dense + BM25 + RRF, 1K docs) | **138.17 µs** | **~7,237 QPS** |
+| `ColbertIndex::search` (Hybrid -> Top-20 `int8` MaxSim) | **117.87 µs** | **~8,484 QPS** |
 | `CharViterbiSegmenter` (1 thread, Polyak + Viterbi) | **~1.87 µs/char** | **~534.5K chars/s** (`.tseg` = 111.3 KB) |
 | `CharViterbiSegmenter` (multi-core `std::thread::scope`) | — | **~1.07M chars/s** |
 | Binary `.temb` size (`f32` vs `int8`) | — | 1,052.9 KB -> **281.5 KB (3.74× smaller)** |

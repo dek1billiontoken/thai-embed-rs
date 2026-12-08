@@ -7,6 +7,7 @@ use std::path::Path;
 
 use crate::error::{Error, Result};
 use crate::math::{cosine_similarity, dot, l2_normalize_in_place, Rng64, SigmoidTable};
+use crate::royal::royal_alignment_pairs;
 use crate::subword::{char_bucket, extract_subword_buckets};
 
 const MODEL_MAGIC: &[u8; 4] = b"TEMB";
@@ -300,6 +301,8 @@ impl ThaiEmbedModel {
         );
         model.remove_top_pc();
         model.align_pairs(built_in_alignment_pairs(), 15, 0.15);
+        let royal_pairs = royal_alignment_pairs();
+        model.align_pairs(&royal_pairs, 15, 0.15);
         model
     }
 
