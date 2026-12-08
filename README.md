@@ -76,6 +76,33 @@ thai-embed chunk --max 500 --overlap 100 "ข้อความยาวภา�
 | `CharViterbiSegmenter` (multi-core `std::thread::scope`) | — | **~1.07M chars/s** |
 | Binary `.temb` size (`f32` vs `int8`) | — | 1,052.9 KB -> **281.5 KB (3.74× smaller)** |
 
+## Word Segmentation Accuracy (BEST-2010)
+
+`CharViterbiSegmenter` trained with `train-seg` (default config, 5 epochs, ~11 min on 1 core,
+1.2 MB model) on BEST-2010, every 10th file held out:
+
+| Segmenter | Word F1 |
+|---|---|
+| thai-embed-rs `CharViterbiSegmenter` | 93.17% (P 93.81%, R 92.54%) |
+| [thai-nlp](https://github.com/dek1billiontoken/thai-nlp) learned segmenter | 96.9% |
+
+BEST is CC BY-NC-SA 3.0, so trained models are not distributed.
+
+## Pipeline: raw text -> segmentation -> embeddings -> clusters
+
+```bash
+thai-embed train-seg best_train.pipe seg.tseg            # or use thai-nlp (below)
+thai-embed train raw.txt model.temb --seg seg.tseg --unit word
+thai-embed cluster model.temb clusters.tsv 50,200
+```
+
+With thai-nlp as the segmenter (more accurate):
+
+```bash
+THAI_NLP_SEG_MODEL=seg.model thai-nlp segment < raw.txt > seg.txt
+thai-embed train seg.txt model.temb --unit word
+```
+
 ## License
 
 MIT
