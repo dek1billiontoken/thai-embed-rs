@@ -18,6 +18,10 @@ A **100% Pure Rust (`std` only)** Thai Subword, Character & Sentence Embedding E
 ## Installation
 
 ```bash
+# Option 1: One-line installer (Linux x86_64 / macOS ARM64, no Rust required)
+curl -fsSL https://raw.githubusercontent.com/dek1billiontoken/thai-embed-rs/main/install.sh | sh
+
+# Option 2: Install via Cargo (Any OS)
 # Install standalone CLI (~567 KB)
 cargo install --git https://github.com/dek1billiontoken/thai-embed thai-embed-cli
 ```
@@ -71,3 +75,18 @@ thai-embed royal "เสด็จพระราชดำเนิน ไป เ
 ## License
 
 MIT
+
+## Offline Knowledge Distillation (BGE-M3 / Bekko -> `.temb`)
+
+Distill a large Hugging Face Transformer into a compact `int8` `.temb` file once offline, then run with zero Python/ONNX/GPU dependencies in Pure Rust:
+
+```bash
+pip install numpy sentence-transformers
+python3 scripts/distill_to_temb.py \
+  --model BAAI/bge-m3 \
+  --wordlist words_th.txt \
+  --out bge_m3_thai_128d.temb \
+  --dim 128 --buckets 8192 --int8
+
+thai-embed embed --model bge_m3_thai_128d.temb --json "วิศวกร เขียน โปรแกรม Rust"
+```
