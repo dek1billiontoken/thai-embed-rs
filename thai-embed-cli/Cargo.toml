@@ -1,0 +1,14 @@
+[package]
+name = "thai-embed-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Standalone CLI for training and querying Pure Rust Thai embeddings"
+repository = "https://github.com/dek1billiontoken/thai-embed"
+
+[[bin]]
+name = "thai-embed"
+path = "src/main.rs"
+
+[dependencies]
+thai-embed-core = { path = "../thai-embed-core" }

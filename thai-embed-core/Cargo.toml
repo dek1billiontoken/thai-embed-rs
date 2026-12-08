@@ -1,0 +1,9 @@
+[package]
+name = "thai-embed-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Zero-dependency Pure Rust Thai subword/character/sentence embedding engine (FastText SGNS + int8 quantization)"
+repository = "https://github.com/dek1billiontoken/thai-embed"
+
+[dependencies]

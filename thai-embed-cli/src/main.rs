@@ -1,0 +1,296 @@
+//! Standalone zero-dependency CLI (`thai-embed`) for training, embedding,
+//! cosine similarity, semantic search, and `std::time::Instant` benchmarks.
+
+use std::env;
+use std::fs;
+use std::process;
+use std::time::Instant;
+
+use thai_embed_core::{SemanticIndex, ThaiEmbedModel, TrainConfig};
+
+const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+fn print_usage() {
+    println!("thai-embed v{VERSION} (Pure Rust, Zero-Dependency Thai Embedding Engine)");
+    println!();
+    println!("USAGE:");
+    println!("  thai-embed <COMMAND> [OPTIONS]");
+    println!();
+    println!("COMMANDS:");
+    println!("  train <corpus.txt> <out.temb> [--dim 64] [--epochs 20] [--int8]");
+    println!("                                  Train FastText SGNS embeddings on whitespace-tokenized lines");
+    println!("  embed [--model m.temb] [--json] <text>");
+    println!("                                  Compute sentence embedding vector");
+    println!("  sim [--model m.temb] <text1> <text2>");
+    println!("                                  Compute cosine similarity between two texts");
+    println!("  similar [--model m.temb] <word> [top_k]");
+    println!("                                  Find nearest neighbor words in vocabulary");
+    println!("  bench                           Run std::time::Instant throughput & latency benchmark");
+    println!("  -V, --version                   Print version");
+}
+
+fn load_or_default(model_path: Option<&str>) -> ThaiEmbedModel {
+    match model_path {
+        Some(p) => match ThaiEmbedModel::load_from_file(p) {
+            Ok(m) => m,
+            Err(e) => {
+                eprintln!("error: failed to load model '{p}': {e}");
+                process::exit(1);
+            }
+        },
+        None => ThaiEmbedModel::default_thai(),
+    }
+}
+
+fn split_tokens(text: &str) -> Vec<&str> {
+    text.split_whitespace().collect()
+}
+
+fn cmd_train(args: &[String]) {
+    let corpus_path = match args.first() {
+        Some(p) => p,
+        None => {
+            print_usage();
+            return;
+        }
+    };
+    let out_path = match args.get(1) {
+        Some(p) => p,
+        None => {
+            print_usage();
+            return;
+        }
+    };
+
+    let mut cfg = TrainConfig::default();
+    let mut quantize_int8 = false;
+    let mut i = 2usize;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--dim" => {
+                if let Some(v) = args.get(i + 1).and_then(|s| s.parse().ok()) {
+                    cfg.dim = v;
+                    i += 1;
+                }
+            }
+            "--epochs" => {
+                if let Some(v) = args.get(i + 1).and_then(|s| s.parse().ok()) {
+                    cfg.epochs = v;
+                    i += 1;
+                }
+            }
+            "--buckets" => {
+                if let Some(v) = args.get(i + 1).and_then(|s| s.parse().ok()) {
+                    cfg.buckets = v;
+                    i += 1;
+                }
+            }
+            "--int8" => quantize_int8 = true,
+            _ => {}
+        }
+        i += 1;
+    }
+
+    let raw = match fs::read_to_string(corpus_path) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("error: failed to read corpus '{corpus_path}': {e}");
+            process::exit(1);
+        }
+    };
+
+    let sentences: Vec<Vec<&str>> = raw
+        .lines()
+        .map(|l| l.split_whitespace().collect::<Vec<_>>())
+        .filter(|s| s.len() >= 2)
+        .collect();
+
+    let t0 = Instant::now();
+    let model = ThaiEmbedModel::train(&sentences, cfg);
+    let train_ms = t0.elapsed().as_secs_f64() * 1_000.0;
+
+    if let Err(e) = model.save_to_file(out_path, quantize_int8) {
+        eprintln!("error: failed to save model '{out_path}': {e}");
+        process::exit(1);
+    }
+
+    let file_bytes = fs::metadata(out_path).map(|m| m.len()).unwrap_or(0);
+    println!(
+        "Trained {} sentences | vocab={} | dim={} | buckets={} | {:.1} ms | saved {} ({} bytes, {})",
+        sentences.len(),
+        model.vocab_size(),
+        model.dim(),
+        model.buckets(),
+        train_ms,
+        out_path,
+        file_bytes,
+        if quantize_int8 { "int8" } else { "f32" }
+    );
+}
+
+fn cmd_bench() {
+    let t_train = Instant::now();
+    let model = ThaiEmbedModel::default_thai();
+    let train_ms = t_train.elapsed().as_secs_f64() * 1_000.0;
+
+    let f32_bytes = model.to_bytes(false);
+    let int8_bytes = model.to_bytes(true);
+
+    let tokens = ["วิศวกร", "เขียน", "โปรแกรม", "ภาษา", "Rust", "เร็ว", "และ", "ปลอดภัย"];
+    let chars: Vec<char> = "ภาษาไทยบริสุทธิ์".chars().collect();
+
+    let iters = 10_000;
+    let t0 = Instant::now();
+    let mut sink = 0.0f32;
+    for _ in 0..iters {
+        let v = model.embed_word("ภาษาไทย");
+        sink += v[0];
+    }
+    let word_us = (t0.elapsed().as_secs_f64() * 1_000_000.0) / (iters as f64);
+
+    let t1 = Instant::now();
+    for _ in 0..iters {
+        let v = model.embed_sentence(&tokens);
+        sink += v[0];
+    }
+    let sent_us = (t1.elapsed().as_secs_f64() * 1_000_000.0) / (iters as f64);
+
+    let t2 = Instant::now();
+    for _ in 0..iters {
+        let v = model.embed_char_window(&chars, 4, 2);
+        sink += v[0];
+    }
+    let char_win_us = (t2.elapsed().as_secs_f64() * 1_000_000.0) / (iters as f64);
+
+    let mut idx = SemanticIndex::new(model.dim());
+    for i in 0..1_000 {
+        if i % 3 == 0 {
+            idx.add_document(&model, "tech", &["เขียน", "โปรแกรม", "Rust", "ซอฟต์แวร์"]);
+        } else if i % 3 == 1 {
+            idx.add_document(&model, "food", &["กิน", "ส้มตำ", "ข้าวผัด", "อร่อย"]);
+        } else {
+            idx.add_document(&model, "travel", &["ขึ้น", "รถไฟฟ้า", "ไป", "สนามบิน"]);
+        }
+    }
+    let t3 = Instant::now();
+    for _ in 0..1_000 {
+        let hits = idx.search(&model, &["ซอฟต์แวร์", "Rust"], 5);
+        sink += hits.first().map_or(0.0, |h| h.score);
+    }
+    let search_us = (t3.elapsed().as_secs_f64() * 1_000_000.0) / 1_000.0;
+
+    if sink.is_nan() {
+        println!("sink={sink}");
+    }
+
+    println!(
+        "=== thai-embed Benchmark (dim={}, vocab={}, buckets={}) ===",
+        model.dim(),
+        model.vocab_size(),
+        model.buckets()
+    );
+    println!(
+        "Starter train: {:.2} ms | Model size: f32={:.1} KB, int8={:.1} KB ({:.2}x smaller)",
+        train_ms,
+        f32_bytes.len() as f64 / 1024.0,
+        int8_bytes.len() as f64 / 1024.0,
+        f32_bytes.len() as f64 / int8_bytes.len().max(1) as f64
+    );
+    println!("embed_word (subword)     : {:>6.2} µs/call ({:.0} words/s)", word_us, 1_000_000.0 / word_us);
+    println!("embed_sentence (8 toks)  : {:>6.2} µs/call ({:.0} sents/s)", sent_us, 1_000_000.0 / sent_us);
+    println!("embed_char_window (w=5)  : {:>6.2} µs/call ({:.0} windows/s)", char_win_us, 1_000_000.0 / char_win_us);
+    println!("SemanticIndex (1,000 doc): {:>6.2} µs/query ({:.0} QPS)", search_us, 1_000_000.0 / search_us);
+}
+
+fn main() {
+    let args: Vec<String> = env::args().collect();
+    match args.get(1).map(String::as_str) {
+        Some("-V" | "--version") => println!("thai-embed {VERSION}"),
+        Some("-h" | "--help") | None => print_usage(),
+        Some("train") => cmd_train(args.get(2..).unwrap_or(&[])),
+        Some("embed") => {
+            let mut model_path: Option<&str> = None;
+            let mut as_json = false;
+            let mut parts: Vec<&str> = Vec::new();
+            let rest = args.get(2..).unwrap_or(&[]);
+            let mut i = 0;
+            while i < rest.len() {
+                match rest[i].as_str() {
+                    "--model" => {
+                        model_path = rest.get(i + 1).map(String::as_str);
+                        i += 1;
+                    }
+                    "--json" => as_json = true,
+                    s => parts.push(s),
+                }
+                i += 1;
+            }
+            let model = load_or_default(model_path);
+            let joined = parts.join(" ");
+            let toks = split_tokens(&joined);
+            let vec = model.embed_sentence(&toks);
+            if as_json {
+                let nums: Vec<String> = vec.iter().map(|v| format!("{v:.6}")).collect();
+                println!("{{\"dim\":{},\"vector\":[{}]}}", vec.len(), nums.join(","));
+            } else {
+                let preview: Vec<String> = vec.iter().take(8).map(|v| format!("{v:.4}")).collect();
+                println!("dim={} | preview=[{}, ...]", vec.len(), preview.join(", "));
+            }
+        }
+        Some("sim") => {
+            let mut model_path: Option<&str> = None;
+            let mut texts: Vec<&str> = Vec::new();
+            let rest = args.get(2..).unwrap_or(&[]);
+            let mut i = 0;
+            while i < rest.len() {
+                if rest[i] == "--model" {
+                    model_path = rest.get(i + 1).map(String::as_str);
+                    i += 1;
+                } else {
+                    texts.push(rest[i].as_str());
+                }
+                i += 1;
+            }
+            if texts.len() < 2 {
+                print_usage();
+                return;
+            }
+            let model = load_or_default(model_path);
+            let sim = model.similarity(&split_tokens(texts[0]), &split_tokens(texts[1]));
+            println!("{sim:.4}");
+        }
+        Some("similar") => {
+            let mut model_path: Option<&str> = None;
+            let mut pos_args: Vec<&str> = Vec::new();
+            let rest = args.get(2..).unwrap_or(&[]);
+            let mut i = 0;
+            while i < rest.len() {
+                if rest[i] == "--model" {
+                    model_path = rest.get(i + 1).map(String::as_str);
+                    i += 1;
+                } else {
+                    pos_args.push(rest[i].as_str());
+                }
+                i += 1;
+            }
+            let word = match pos_args.first() {
+                Some(&w) => w,
+                None => {
+                    print_usage();
+                    return;
+                }
+            };
+            let top_k = pos_args.get(1).and_then(|s| s.parse().ok()).unwrap_or(5);
+            let model = load_or_default(model_path);
+            for (w, score) in model.most_similar(word, top_k) {
+                println!("{w:<18} {score:.4}");
+            }
+        }
+        Some("bench") => cmd_bench(),
+        Some(other) => {
+            eprintln!("error: unknown command '{other}'");
+            print_usage();
+            process::exit(1);
+        }
+    }
+}

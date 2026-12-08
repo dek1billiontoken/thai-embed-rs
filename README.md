@@ -1,0 +1,57 @@
+# thai-embed (Pure Rust, Zero-Dependency Thai Embeddings)
+
+A **100% Pure Rust (`std` only)** Thai Subword, Character & Sentence Embedding Engine built with **zero external crates** — ~459 KB standalone binary, FastText-style Skip-gram Negative Sampling (SGNS) trainer, `int8` symmetric quantization (3.7× smaller `.temb` models), character-window embeddings for Thai word segmenters, and a fast L2-normalized `SemanticIndex` for Thai RAG / search.
+
+## Features
+
+- **Strict Zero-Dependency (`std` only):** Zero external crates in `Cargo.toml`.
+- **FastText-Style Subword Embeddings:** UTF-8 safe Thai character n-grams (`2..=4`) hashed via FNV-1a 64-bit, handling Thai OOV words, compounds, and regional dialects.
+- **Character-Window Embeddings (`embed_char_window`):** Ready to plug directly into character-level Thai word segmenters (e.g., to boost F1 on BEST2010 / PUD) at **~2.84M windows/sec** on 1 CPU core.
+- **Fast Pure Rust SGNS Trainer:** Precomputed 1,024-entry `SigmoidTable`, unigram^0.75 negative sampling, linear LR decay, and deterministic xorshift64 PRNG.
+- **Compact `.temb` Binary Format (`f32` & `int8`):** Save/load trained models with per-row symmetric `int8` quantization (~3.74× smaller with >0.99 cosine fidelity).
+- **In-Memory `SemanticIndex`:** Flat row-major L2-normalized Top-K cosine similarity search (~16,800 QPS over 1,000 docs on 1 CPU core).
+
+## Installation
+
+```bash
+# Install standalone CLI (~459 KB)
+cargo install --git https://github.com/dek1billiontoken/thai-embed thai-embed-cli
+```
+
+Or add as a Rust library dependency:
+```toml
+[dependencies]
+thai-embed-core = { git = "https://github.com/dek1billiontoken/thai-embed" }
+```
+
+## Quick Start (CLI)
+
+```bash
+# Run unit tests & built-in benchmark
+cargo test --workspace
+thai-embed bench
+
+# Train a custom Thai embedding model with int8 quantization
+thai-embed train corpus_tokenized.txt model.temb --dim 64 --epochs 20 --int8
+
+# Compute sentence embedding (JSON output)
+thai-embed embed --json "วิศวกร เขียน โปรแกรม ภาษา Rust"
+
+# Cosine similarity & nearest neighbor words
+thai-embed sim "เขียน โปรแกรม Rust ซอฟต์แวร์" "นักพัฒนา โค้ด ซอฟต์แวร์"
+thai-embed similar Rust 5
+```
+
+## Benchmark (Release Build, 1 CPU Core, `dim=64`, `buckets=4096`)
+
+| Operation | Latency | Throughput |
+| :--- | ---: | ---: |
+| `embed_char_window` (`w=5`, for word segmenters) | **0.35 µs** | **~2.84M windows/s** |
+| `embed_word` (FastText subword) | **0.52 µs** | **~1.94M words/s** |
+| `embed_sentence` (8 tokens, IDF-weighted) | **3.81 µs** | **~262.8K sents/s** |
+| `SemanticIndex::search` (1,000 docs, Top-5) | **59.28 µs** | **~16,868 QPS** |
+| Binary `.temb` size (`f32` vs `int8`) | — | 1,052.9 KB -> **281.5 KB (3.74× smaller)** |
+
+## License
+
+MIT
