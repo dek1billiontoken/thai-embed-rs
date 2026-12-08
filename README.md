@@ -99,7 +99,7 @@ thai-embed cluster model.temb clusters.tsv 50,200
 With thai-nlp as the segmenter (more accurate):
 
 ```bash
-THAI_NLP_SEG_MODEL=seg.model thai-nlp-cli segment < raw.txt > seg.txt
+THAI_NLP_SEG_MODEL=seg.model thai-nlp segment < raw.txt > seg.txt
 thai-embed train seg.txt model.temb --unit word
 ```
 
