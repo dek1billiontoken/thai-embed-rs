@@ -190,7 +190,8 @@ impl ThaiEmbedModel {
                 for (pos, &center_id) in sent.iter().enumerate() {
                     processed += 1;
                     let progress = (processed as f32 / total_steps).min(0.99);
-                    let lr = (config.learning_rate * (1.0 - progress)).max(config.learning_rate * 0.01);
+                    let lr =
+                        (config.learning_rate * (1.0 - progress)).max(config.learning_rate * 0.01);
 
                     let win = 1 + rng.next_usize(config.window.max(1));
                     let left = pos.saturating_sub(win);
@@ -306,6 +307,12 @@ impl ThaiEmbedModel {
     #[must_use]
     pub const fn dim(&self) -> usize {
         self.dim
+    }
+
+    /// Vocabulary words, in model row order.
+    #[must_use]
+    pub fn vocab(&self) -> &[String] {
+        &self.vocab
     }
 
     /// Returns the explicit vocabulary size.
@@ -651,10 +658,12 @@ impl ThaiEmbedModel {
             for row in 0..total_rows {
                 let base = row * self.dim;
                 let slice = self.input_vecs.get(base..base + self.dim).unwrap_or(&[]);
-                let max_abs = slice
-                    .iter()
-                    .fold(0.0f32, |acc, &v| acc.max(v.abs()));
-                let scale = if max_abs > 1e-12 { max_abs / 127.0 } else { 1.0 };
+                let max_abs = slice.iter().fold(0.0f32, |acc, &v| acc.max(v.abs()));
+                let scale = if max_abs > 1e-12 {
+                    max_abs / 127.0
+                } else {
+                    1.0
+                };
                 out.extend_from_slice(&scale.to_le_bytes());
                 for &v in slice {
                     let q = (v / scale).round().clamp(-127.0, 127.0) as i8;
@@ -679,7 +688,9 @@ impl ThaiEmbedModel {
             return Err(Error::InvalidModel(String::from("invalid .temb magic")));
         }
         if bytes.get(4) != Some(&MODEL_VERSION) {
-            return Err(Error::InvalidModel(String::from("unsupported .temb version")));
+            return Err(Error::InvalidModel(String::from(
+                "unsupported .temb version",
+            )));
         }
 
         let dtype = *bytes
@@ -689,10 +700,12 @@ impl ThaiEmbedModel {
         let buckets = read_u32(bytes, 10)? as usize;
         let min_n = *bytes
             .get(14)
-            .ok_or_else(|| Error::InvalidModel(String::from("missing min_n")))? as usize;
+            .ok_or_else(|| Error::InvalidModel(String::from("missing min_n")))?
+            as usize;
         let max_n = *bytes
             .get(15)
-            .ok_or_else(|| Error::InvalidModel(String::from("missing max_n")))? as usize;
+            .ok_or_else(|| Error::InvalidModel(String::from("missing max_n")))?
+            as usize;
         let vocab_size = read_u32(bytes, 16)? as usize;
 
         if dim == 0 || buckets < 256 || !buckets.is_power_of_two() {
@@ -735,9 +748,9 @@ impl ThaiEmbedModel {
                 for row in 0..total_rows {
                     let scale = read_f32(bytes, cursor)?;
                     cursor += 4;
-                    let qbytes = bytes
-                        .get(cursor..cursor + dim)
-                        .ok_or_else(|| Error::InvalidModel(String::from("truncated int8 weights")))?;
+                    let qbytes = bytes.get(cursor..cursor + dim).ok_or_else(|| {
+                        Error::InvalidModel(String::from("truncated int8 weights"))
+                    })?;
                     cursor += dim;
                     let base = row * dim;
                     if let Some(dst) = input_vecs.get_mut(base..base + dim) {
@@ -838,21 +851,99 @@ fn built_in_thai_corpus() -> Vec<Vec<&'static str>> {
         vec!["อาหาร", "ไทย", "รสชาติ", "อร่อย", "เผ็ด", "และ", "หอม"],
         vec!["ต้มยำกุ้ง", "ผัดไทย", "ส้มตำ", "เป็น", "อาหาร", "ไทย", "อร่อย"],
         // Tech & Programming
-        vec!["วิศวกร", "เขียน", "โปรแกรม", "ภาษา", "Rust", "เร็ว", "และ", "ปลอดภัย"],
+        vec![
+            "วิศวกร",
+            "เขียน",
+            "โปรแกรม",
+            "ภาษา",
+            "Rust",
+            "เร็ว",
+            "และ",
+            "ปลอดภัย",
+        ],
         vec!["นักพัฒนา", "สร้าง", "ซอฟต์แวร์", "ภาษา", "Python", "และ", "Rust"],
-        vec!["ระบบ", "ปัญญาประดิษฐ์", "ประมวลผล", "ภาษาไทย", "ด้วย", "โมเดล", "AI"],
+        vec![
+            "ระบบ",
+            "ปัญญาประดิษฐ์",
+            "ประมวลผล",
+            "ภาษาไทย",
+            "ด้วย",
+            "โมเดล",
+            "AI",
+        ],
         vec!["โค้ด", "ซอฟต์แวร์", "รัน", "บน", "เซิร์ฟเวอร์", "และ", "ฐานข้อมูล"],
-        vec!["โครงสร้าง", "ข้อมูล", "และ", "อัลกอริทึม", "ช่วย", "ให้", "โปรแกรม", "เร็ว"],
-        vec!["คอมพิวเตอร์", "ประมวลผล", "ข้อมูล", "ขนาดใหญ่", "ใน", "ระบบ", "คลาวด์"],
+        vec![
+            "โครงสร้าง",
+            "ข้อมูล",
+            "และ",
+            "อัลกอริทึม",
+            "ช่วย",
+            "ให้",
+            "โปรแกรม",
+            "เร็ว",
+        ],
+        vec![
+            "คอมพิวเตอร์",
+            "ประมวลผล",
+            "ข้อมูล",
+            "ขนาดใหญ่",
+            "ใน",
+            "ระบบ",
+            "คลาวด์",
+        ],
         // Travel & Transport
-        vec!["การเดินทาง", "ใน", "กรุงเทพมหานคร", "ด้วย", "รถไฟฟ้า", "สะดวก", "มาก"],
+        vec![
+            "การเดินทาง",
+            "ใน",
+            "กรุงเทพมหานคร",
+            "ด้วย",
+            "รถไฟฟ้า",
+            "สะดวก",
+            "มาก",
+        ],
         vec!["ผู้โดยสาร", "ขึ้น", "รถไฟ", "และ", "รถเมล์", "ไป", "สนามบิน"],
-        vec!["นักท่องเที่ยว", "บิน", "เครื่องบิน", "ไป", "เที่ยว", "เชียงใหม่", "และ", "ภูเก็ต"],
-        vec!["โรงแรม", "ใกล้", "ทะเล", "และ", "ภูเขา", "บรรยากาศ", "ดี", "มาก"],
+        vec![
+            "นักท่องเที่ยว",
+            "บิน",
+            "เครื่องบิน",
+            "ไป",
+            "เที่ยว",
+            "เชียงใหม่",
+            "และ",
+            "ภูเก็ต",
+        ],
+        vec![
+            "โรงแรม",
+            "ใกล้",
+            "ทะเล",
+            "และ",
+            "ภูเขา",
+            "บรรยากาศ",
+            "ดี",
+            "มาก",
+        ],
         // Finance & Business
-        vec!["ธนาคาร", "ปล่อย", "สินเชื่อ", "และ", "ดูแล", "การเงิน", "ของ", "ลูกค้า"],
+        vec![
+            "ธนาคาร",
+            "ปล่อย",
+            "สินเชื่อ",
+            "และ",
+            "ดูแล",
+            "การเงิน",
+            "ของ",
+            "ลูกค้า",
+        ],
         vec!["นักลงทุน", "ซื้อ", "หุ้น", "ใน", "ตลาดหลักทรัพย์", "เพื่อ", "กำไร"],
-        vec!["เศรษฐกิจ", "ดิจิทัล", "เติบโต", "สร้าง", "รายได้", "และ", "ธุรกิจ", "ใหม่"],
+        vec![
+            "เศรษฐกิจ",
+            "ดิจิทัล",
+            "เติบโต",
+            "สร้าง",
+            "รายได้",
+            "และ",
+            "ธุรกิจ",
+            "ใหม่",
+        ],
         vec!["บริษัท", "วางแผน", "การตลาด", "เพื่อ", "เพิ่ม", "ยอดขาย", "สินค้า"],
     ]
 }

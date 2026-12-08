@@ -37,8 +37,8 @@ impl SigmoidTable {
         } else if x >= MAX_SIGMOID {
             1.0
         } else {
-            let idx = (((x + MAX_SIGMOID) * (SIGMOID_TABLE_SIZE as f32)) / (2.0 * MAX_SIGMOID))
-                as usize;
+            let idx =
+                (((x + MAX_SIGMOID) * (SIGMOID_TABLE_SIZE as f32)) / (2.0 * MAX_SIGMOID)) as usize;
             self.table.get(idx).copied().unwrap_or(0.5)
         }
     }
@@ -55,7 +55,11 @@ impl Rng64 {
     #[must_use]
     pub const fn new(seed: u64) -> Self {
         Self {
-            state: if seed == 0 { 0x9E37_79B9_7F4A_7C15 } else { seed },
+            state: if seed == 0 {
+                0x9E37_79B9_7F4A_7C15
+            } else {
+                seed
+            },
         }
     }
 

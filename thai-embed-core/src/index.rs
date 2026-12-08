@@ -107,9 +107,21 @@ mod tests {
         let model = ThaiEmbedModel::default_thai();
         let mut idx = SemanticIndex::new(model.dim());
 
-        idx.add_document(&model, "กิน ส้มตำ ข้าวผัด อร่อย", &["กิน", "ส้มตำ", "ข้าวผัด", "อร่อย"]);
-        idx.add_document(&model, "เขียน โปรแกรม ภาษา Rust เร็ว", &["เขียน", "โปรแกรม", "ภาษา", "Rust", "เร็ว"]);
-        idx.add_document(&model, "ขึ้น รถไฟฟ้า ไป สนามบิน", &["ขึ้น", "รถไฟฟ้า", "ไป", "สนามบิน"]);
+        idx.add_document(
+            &model,
+            "กิน ส้มตำ ข้าวผัด อร่อย",
+            &["กิน", "ส้มตำ", "ข้าวผัด", "อร่อย"],
+        );
+        idx.add_document(
+            &model,
+            "เขียน โปรแกรม ภาษา Rust เร็ว",
+            &["เขียน", "โปรแกรม", "ภาษา", "Rust", "เร็ว"],
+        );
+        idx.add_document(
+            &model,
+            "ขึ้น รถไฟฟ้า ไป สนามบิน",
+            &["ขึ้น", "รถไฟฟ้า", "ไป", "สนามบิน"],
+        );
 
         let hits = idx.search(&model, &["ซอฟต์แวร์", "Rust", "โปรแกรม"], 2);
         assert_eq!(hits.len(), 2);

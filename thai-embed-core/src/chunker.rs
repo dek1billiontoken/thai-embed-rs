@@ -35,7 +35,17 @@ pub struct TextChunk<'a> {
 }
 
 const ENDING_PARTICLES: &[&str] = &[
-    "ครับ", "ค่ะ", "คะ", "นะครับ", "นะคะ", "แล้ว", "ไหม", "เลย", "เถอะ", "ด้วย", "นะ",
+    "ครับ",
+    "ค่ะ",
+    "คะ",
+    "นะครับ",
+    "นะคะ",
+    "แล้ว",
+    "ไหม",
+    "เลย",
+    "เถอะ",
+    "ด้วย",
+    "นะ",
 ];
 
 /// Collects natural sentence/paragraph span byte ranges `(start, end)` in O(n) time.

@@ -3,9 +3,9 @@
 
 use crate::chunker::{chunk_text, ChunkConfig};
 use crate::hybrid::{FusionMode, HybridIndex};
-use crate::segmenter::CharViterbiSegmenter;
 use crate::math::{dot, l2_normalize_in_place};
 use crate::model::ThaiEmbedModel;
+use crate::segmenter::CharViterbiSegmenter;
 
 /// Thai and regional negation markers that flip/shift the following token's contextual direction.
 const NEGATION_WORDS: &[&str] = &["ไม่", "บ่", "บ่า", "ม่าย", "มิ", "มิได้", "ห้าม", "ไร้", "ขาด"];
@@ -25,7 +25,11 @@ struct QuantizedVec {
 impl QuantizedVec {
     fn quantize(v: &[f32]) -> Self {
         let max_abs = v.iter().fold(0.0f32, |acc, &x| acc.max(x.abs()));
-        let scale = if max_abs > 1e-12 { max_abs / 127.0 } else { 1.0 };
+        let scale = if max_abs > 1e-12 {
+            max_abs / 127.0
+        } else {
+            1.0
+        };
         let inv = 1.0 / scale;
         let data = v
             .iter()
@@ -153,10 +157,8 @@ impl ColbertIndex {
     ) {
         self.hybrid.add_document(model, text, tokens);
         let ctx_vecs = encode_contextual_tokens(model, tokens);
-        let q_vecs: Vec<QuantizedVec> = ctx_vecs
-            .iter()
-            .map(|v| QuantizedVec::quantize(v))
-            .collect();
+        let q_vecs: Vec<QuantizedVec> =
+            ctx_vecs.iter().map(|v| QuantizedVec::quantize(v)).collect();
         self.docs.push(text.to_owned());
         self.doc_tokens.push(q_vecs);
     }
@@ -208,7 +210,8 @@ impl ColbertIndex {
                 .get(cand.doc_id)
                 .map_or(0.0, |dvecs| maxsim_quantized(&q_vecs, dvecs));
             // Combine Stage 1 RRF signal + Stage 2 MaxSim fine-grained token alignment
-            let combined = 0.70 * maxsim + 0.30 * (cand.dense_score + (cand.bm25_score > 0.0) as u8 as f32 * 0.25);
+            let combined = 0.70 * maxsim
+                + 0.30 * (cand.dense_score + (cand.bm25_score > 0.0) as u8 as f32 * 0.25);
             hits.push(ColbertHit {
                 doc_id: cand.doc_id,
                 score: combined,
@@ -271,7 +274,8 @@ mod tests {
     fn negation_flips_contextual_similarity() {
         let model = ThaiEmbedModel::default_thai();
         let pos = ColbertIndex::contextual_maxsim(&model, &["อาหาร", "อร่อย"], &["อาหาร", "อร่อย"]);
-        let neg = ColbertIndex::contextual_maxsim(&model, &["อาหาร", "ไม่", "อร่อย"], &["อาหาร", "อร่อย"]);
+        let neg =
+            ColbertIndex::contextual_maxsim(&model, &["อาหาร", "ไม่", "อร่อย"], &["อาหาร", "อร่อย"]);
         assert!(
             pos > neg + 0.15,
             "expected positive ({pos}) significantly > negated ({neg})"
@@ -291,12 +295,30 @@ mod tests {
         idx.add_document(
             &model,
             "วิศวกร เขียน โปรแกรม ภาษา Rust และ ฐานข้อมูล บน เซิร์ฟเวอร์",
-            &["วิศวกร", "เขียน", "โปรแกรม", "ภาษา", "Rust", "และ", "ฐานข้อมูล", "บน", "เซิร์ฟเวอร์"],
+            &[
+                "วิศวกร",
+                "เขียน",
+                "โปรแกรม",
+                "ภาษา",
+                "Rust",
+                "และ",
+                "ฐานข้อมูล",
+                "บน",
+                "เซิร์ฟเวอร์",
+            ],
         );
         idx.add_document(
             &model,
             "เสด็จพระราชดำเนิน ไป เยี่ยม ประชาชน ใน จังหวัด เชียงใหม่",
-            &["เสด็จพระราชดำเนิน", "ไป", "เยี่ยม", "ประชาชน", "ใน", "จังหวัด", "เชียงใหม่"],
+            &[
+                "เสด็จพระราชดำเนิน",
+                "ไป",
+                "เยี่ยม",
+                "ประชาชน",
+                "ใน",
+                "จังหวัด",
+                "เชียงใหม่",
+            ],
         );
 
         // Query in everyday Thai -> retrieves Royal Vocabulary document #0!

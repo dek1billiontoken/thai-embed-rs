@@ -12,62 +12,230 @@ pub struct RoyalEntry {
 
 /// Strictly UTF-8 sorted table of high-frequency Thai Royal Vocabulary terms.
 pub const ROYAL_LEXICON: &[RoyalEntry] = &[
-    RoyalEntry { royal: "กราบทูล", common: "บอก" },
-RoyalEntry { royal: "กราบบังคมทูล", common: "รายงาน" },
-    RoyalEntry { royal: "กริ้ว", common: "โกรธ" },
-    RoyalEntry { royal: "ฉลองพระบาท", common: "รองเท้า" },
-    RoyalEntry { royal: "ฉลองพระองค์", common: "เสื้อผ้า" },
-    RoyalEntry { royal: "ฉลองพระเนตร", common: "แว่นตา" },
-    RoyalEntry { royal: "ตรัส", common: "พูด" },
-    RoyalEntry { royal: "ถวายบังคม", common: "ไหว้" },
-    RoyalEntry { royal: "ทรงพระกรุณา", common: "เมตตา" },
-    RoyalEntry { royal: "ทรงพระกันแสง", common: "ร้องไห้" },
-    RoyalEntry { royal: "ทรงพระประชวร", common: "ป่วย" },
-    RoyalEntry { royal: "ทรงพระสรวล", common: "หัวเราะ" },
-    RoyalEntry { royal: "ทรงพระอักษร", common: "หนังสือ" },
-    RoyalEntry { royal: "ทรงสดับ", common: "ฟัง" },
-    RoyalEntry { royal: "ทอดพระเนตร", common: "ดู" },
-    RoyalEntry { royal: "บรรทม", common: "นอน" },
-    RoyalEntry { royal: "ประชวร", common: "ป่วย" },
-    RoyalEntry { royal: "ประทับ", common: "อยู่" },
-    RoyalEntry { royal: "ประพาส", common: "เที่ยว" },
-    RoyalEntry { royal: "ประสูติ", common: "เกิด" },
-    RoyalEntry { royal: "พระกรรณ", common: "หู" },
-    RoyalEntry { royal: "พระกระยาหาร", common: "อาหาร" },
-    RoyalEntry { royal: "พระชนมายุ", common: "อายุ" },
-    RoyalEntry { royal: "พระตำหนัก", common: "บ้าน" },
-    RoyalEntry { royal: "พระนาม", common: "ชื่อ" },
-    RoyalEntry { royal: "พระนาสิก", common: "จมูก" },
-    RoyalEntry { royal: "พระบรมฉายาลักษณ์", common: "รูปภาพ" },
-    RoyalEntry { royal: "พระบรมราชโองการ", common: "คำสั่ง" },
-    RoyalEntry { royal: "พระบรมราโชวาท", common: "คำสอน" },
-    RoyalEntry { royal: "พระบาท", common: "เท้า" },
-    RoyalEntry { royal: "พระบิดา", common: "พ่อ" },
-    RoyalEntry { royal: "พระมารดา", common: "แม่" },
-    RoyalEntry { royal: "พระราชดำรัส", common: "คำพูด" },
-    RoyalEntry { royal: "พระราชดำริ", common: "ความคิด" },
-    RoyalEntry { royal: "พระราชทรัพย์", common: "เงิน" },
-    RoyalEntry { royal: "พระราชทาน", common: "ให้" },
-    RoyalEntry { royal: "พระราชธิดา", common: "ลูกสาว" },
-    RoyalEntry { royal: "พระราชวัง", common: "วัง" },
-    RoyalEntry { royal: "พระราชหัตถเลขา", common: "จดหมาย" },
-    RoyalEntry { royal: "พระราชอาคันตุกะ", common: "แขก" },
-    RoyalEntry { royal: "พระราชโอรส", common: "ลูกชาย" },
-    RoyalEntry { royal: "พระสุธารส", common: "น้ำดื่ม" },
-    RoyalEntry { royal: "พระหทัย", common: "หัวใจ" },
-    RoyalEntry { royal: "พระหัตถ์", common: "มือ" },
-    RoyalEntry { royal: "พระเกศา", common: "ผม" },
-    RoyalEntry { royal: "พระเนตร", common: "ตา" },
-    RoyalEntry { royal: "พระโอษฐ์", common: "ปาก" },
-    RoyalEntry { royal: "พระโอสถ", common: "ยา" },
-    RoyalEntry { royal: "รถยนต์พระที่นั่ง", common: "รถยนต์" },
-    RoyalEntry { royal: "สรงน้ำ", common: "อาบน้ำ" },
-    RoyalEntry { royal: "สวรรคต", common: "เสียชีวิต" },
-    RoyalEntry { royal: "เสด็จ", common: "ไป" },
-    RoyalEntry { royal: "เสด็จพระราชดำเนิน", common: "เดินทาง" },
-    RoyalEntry { royal: "เสด็จสวรรคต", common: "เสียชีวิต" },
-    RoyalEntry { royal: "เสวย", common: "กิน" },
-    RoyalEntry { royal: "โปรดเกล้า", common: "อนุมัติ" },
+    RoyalEntry {
+        royal: "กราบทูล",
+        common: "บอก",
+    },
+    RoyalEntry {
+        royal: "กราบบังคมทูล",
+        common: "รายงาน",
+    },
+    RoyalEntry {
+        royal: "กริ้ว",
+        common: "โกรธ",
+    },
+    RoyalEntry {
+        royal: "ฉลองพระบาท",
+        common: "รองเท้า",
+    },
+    RoyalEntry {
+        royal: "ฉลองพระองค์",
+        common: "เสื้อผ้า",
+    },
+    RoyalEntry {
+        royal: "ฉลองพระเนตร",
+        common: "แว่นตา",
+    },
+    RoyalEntry {
+        royal: "ตรัส",
+        common: "พูด",
+    },
+    RoyalEntry {
+        royal: "ถวายบังคม",
+        common: "ไหว้",
+    },
+    RoyalEntry {
+        royal: "ทรงพระกรุณา",
+        common: "เมตตา",
+    },
+    RoyalEntry {
+        royal: "ทรงพระกันแสง",
+        common: "ร้องไห้",
+    },
+    RoyalEntry {
+        royal: "ทรงพระประชวร",
+        common: "ป่วย",
+    },
+    RoyalEntry {
+        royal: "ทรงพระสรวล",
+        common: "หัวเราะ",
+    },
+    RoyalEntry {
+        royal: "ทรงพระอักษร",
+        common: "หนังสือ",
+    },
+    RoyalEntry {
+        royal: "ทรงสดับ",
+        common: "ฟัง",
+    },
+    RoyalEntry {
+        royal: "ทอดพระเนตร",
+        common: "ดู",
+    },
+    RoyalEntry {
+        royal: "บรรทม",
+        common: "นอน",
+    },
+    RoyalEntry {
+        royal: "ประชวร",
+        common: "ป่วย",
+    },
+    RoyalEntry {
+        royal: "ประทับ",
+        common: "อยู่",
+    },
+    RoyalEntry {
+        royal: "ประพาส",
+        common: "เที่ยว",
+    },
+    RoyalEntry {
+        royal: "ประสูติ",
+        common: "เกิด",
+    },
+    RoyalEntry {
+        royal: "พระกรรณ",
+        common: "หู",
+    },
+    RoyalEntry {
+        royal: "พระกระยาหาร",
+        common: "อาหาร",
+    },
+    RoyalEntry {
+        royal: "พระชนมายุ",
+        common: "อายุ",
+    },
+    RoyalEntry {
+        royal: "พระตำหนัก",
+        common: "บ้าน",
+    },
+    RoyalEntry {
+        royal: "พระนาม",
+        common: "ชื่อ",
+    },
+    RoyalEntry {
+        royal: "พระนาสิก",
+        common: "จมูก",
+    },
+    RoyalEntry {
+        royal: "พระบรมฉายาลักษณ์",
+        common: "รูปภาพ",
+    },
+    RoyalEntry {
+        royal: "พระบรมราชโองการ",
+        common: "คำสั่ง",
+    },
+    RoyalEntry {
+        royal: "พระบรมราโชวาท",
+        common: "คำสอน",
+    },
+    RoyalEntry {
+        royal: "พระบาท",
+        common: "เท้า",
+    },
+    RoyalEntry {
+        royal: "พระบิดา",
+        common: "พ่อ",
+    },
+    RoyalEntry {
+        royal: "พระมารดา",
+        common: "แม่",
+    },
+    RoyalEntry {
+        royal: "พระราชดำรัส",
+        common: "คำพูด",
+    },
+    RoyalEntry {
+        royal: "พระราชดำริ",
+        common: "ความคิด",
+    },
+    RoyalEntry {
+        royal: "พระราชทรัพย์",
+        common: "เงิน",
+    },
+    RoyalEntry {
+        royal: "พระราชทาน",
+        common: "ให้",
+    },
+    RoyalEntry {
+        royal: "พระราชธิดา",
+        common: "ลูกสาว",
+    },
+    RoyalEntry {
+        royal: "พระราชวัง",
+        common: "วัง",
+    },
+    RoyalEntry {
+        royal: "พระราชหัตถเลขา",
+        common: "จดหมาย",
+    },
+    RoyalEntry {
+        royal: "พระราชอาคันตุกะ",
+        common: "แขก",
+    },
+    RoyalEntry {
+        royal: "พระราชโอรส",
+        common: "ลูกชาย",
+    },
+    RoyalEntry {
+        royal: "พระสุธารส",
+        common: "น้ำดื่ม",
+    },
+    RoyalEntry {
+        royal: "พระหทัย",
+        common: "หัวใจ",
+    },
+    RoyalEntry {
+        royal: "พระหัตถ์",
+        common: "มือ",
+    },
+    RoyalEntry {
+        royal: "พระเกศา",
+        common: "ผม",
+    },
+    RoyalEntry {
+        royal: "พระเนตร",
+        common: "ตา",
+    },
+    RoyalEntry {
+        royal: "พระโอษฐ์",
+        common: "ปาก",
+    },
+    RoyalEntry {
+        royal: "พระโอสถ",
+        common: "ยา",
+    },
+    RoyalEntry {
+        royal: "รถยนต์พระที่นั่ง",
+        common: "รถยนต์",
+    },
+    RoyalEntry {
+        royal: "สรงน้ำ",
+        common: "อาบน้ำ",
+    },
+    RoyalEntry {
+        royal: "สวรรคต",
+        common: "เสียชีวิต",
+    },
+    RoyalEntry {
+        royal: "เสด็จ",
+        common: "ไป",
+    },
+    RoyalEntry {
+        royal: "เสด็จพระราชดำเนิน",
+        common: "เดินทาง",
+    },
+    RoyalEntry {
+        royal: "เสด็จสวรรคต",
+        common: "เสียชีวิต",
+    },
+    RoyalEntry {
+        royal: "เสวย",
+        common: "กิน",
+    },
+    RoyalEntry {
+        royal: "โปรดเกล้า",
+        common: "อนุมัติ",
+    },
 ];
 
 /// Looks up the common Central Thai equivalent of a Thai royal vocabulary term (`O(log m)`).

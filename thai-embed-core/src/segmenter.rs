@@ -53,7 +53,7 @@ pub struct SegTrainConfig {
     pub epochs: usize,
     /// Initial learning rate with linear decay (default: 0.03).
     pub learning_rate: f32,
-    /// Margin for structured Viterbi hinge updates (default: 0.5).
+    /// Unused since training switched to per-character cross-entropy; kept for API compatibility.
     pub margin: f32,
     /// Enable Polyak weight averaging across the second half of epochs for better generalization.
     pub polyak_average: bool,
@@ -77,6 +77,15 @@ impl Default for SegTrainConfig {
             seed: 1337,
         }
     }
+}
+
+#[inline]
+fn softmax2(z: [f32; 2]) -> [f32; 2] {
+    let m = z[0].max(z[1]);
+    let a = (z[0] - m).exp();
+    let b = (z[1] - m).exp();
+    let s = a + b;
+    [a / s, b / s]
 }
 
 #[inline]
@@ -194,16 +203,29 @@ impl CharViterbiSegmenter {
             return model;
         }
 
-        // Polyak averaging accumulators (zero inference overhead)
+        // Transitions: log P(state | previous state) from the gold labels
+        // (add-one smoothed), so emissions and transitions share one scale.
+        let mut counts = [[1.0f32; 2]; 2];
+        for (_, labels) in &dataset {
+            for w in labels.windows(2) {
+                counts[w[0]][w[1]] += 1.0;
+            }
+        }
+        for row in &mut counts {
+            let total = row[0] + row[1];
+            for c in row.iter_mut() {
+                *c = (*c / total).ln();
+            }
+        }
+        model.trans = counts;
+
+        // Emissions: the MLP is trained per character with softmax
+        // cross-entropy. Its gradient (y - p) is bounded by 1, so weights
+        // cannot run away the way unbounded perceptron updates did.
+        // Polyak averaging over the second half of training.
         let avg_start_epoch = config.epochs / 2;
         let mut avg_count = 0usize;
-        let mut avg_char_emb = vec![0.0f32; model.char_emb.len()];
-        let mut avg_bigram_emb = vec![0.0f32; model.bigram_emb.len()];
-        let mut avg_w1 = vec![0.0f32; model.w1.len()];
-        let mut avg_b1 = vec![0.0f32; model.b1.len()];
-        let mut avg_w2 = vec![0.0f32; model.w2.len()];
-        let mut avg_b2 = [0.0f32; 2];
-        let mut avg_trans = [[0.0f32; 2]; 2];
+        let mut avg = model.params_snapshot_zeroed();
 
         let mut order: Vec<usize> = (0..dataset.len()).collect();
         let total_steps = (dataset.len() * config.epochs).max(1) as f32;
@@ -213,7 +235,6 @@ impl CharViterbiSegmenter {
         let mut h_buf = vec![0.0f32; hidden_dim];
         let mut dh_buf = vec![0.0f32; hidden_dim];
         let mut dx_buf = vec![0.0f32; input_dim];
-        let mut emissions: Vec<[f32; 2]> = Vec::new();
 
         for epoch in 0..config.epochs {
             for i in (1..order.len()).rev() {
@@ -223,129 +244,61 @@ impl CharViterbiSegmenter {
 
             for &idx in &order {
                 step += 1;
-                let lr = (config.learning_rate * (1.0 - (step as f32 / total_steps) * 0.9))
+                let lr = (config.learning_rate * (1.0 - step as f32 / total_steps))
                     .max(config.learning_rate * 0.05);
-
                 let (chars, gold) = match dataset.get(idx) {
                     Some(pair) => pair,
                     None => continue,
                 };
-                let n = chars.len();
-
-                emissions.clear();
-                emissions.reserve(n);
-                for (pos, &g) in gold.iter().enumerate().take(n) {
+                for (pos, &g) in gold.iter().enumerate() {
                     model.build_input(chars, pos, &mut x_buf);
-                    let mut em = model.forward_pos(&x_buf, &mut h_buf);
-                    em[1 - g] += config.margin;
-                    emissions.push(em);
-                }
-
-                let pred = model.viterbi_decode(&emissions);
-                if pred == *gold {
-                    continue;
-                }
-
-                for pos in 0..n {
-                    let g = gold[pos];
-                    let p = pred[pos];
-
-                    if pos > 0 {
-                        let pg = gold[pos - 1];
-                        let pp = pred[pos - 1];
-                        if pg != pp || g != p {
-                            model.trans[pg][g] += lr;
-                            model.trans[pp][p] -= lr;
-                        }
+                    let em = model.forward_pos(&x_buf, &mut h_buf);
+                    let p = softmax2(em);
+                    // d loss / d logit_s = y_s - p_s (ascent direction)
+                    let d = [
+                        f32::from(u8::from(g == 0)) - p[0],
+                        f32::from(u8::from(g == 1)) - p[1],
+                    ];
+                    for (j, (dh, &hj)) in dh_buf.iter_mut().zip(h_buf.iter()).enumerate() {
+                        let w_i = model.w2[j];
+                        let w_b = model.w2[hidden_dim + j];
+                        *dh = if hj > 0.0 {
+                            d[0] * w_i + d[1] * w_b
+                        } else {
+                            0.0
+                        };
+                        model.w2[j] += lr * d[0] * hj;
+                        model.w2[hidden_dim + j] += lr * d[1] * hj;
                     }
-
-                    if g == p {
-                        continue;
-                    }
-
-                    model.build_input(chars, pos, &mut x_buf);
-                    let _ = model.forward_pos(&x_buf, &mut h_buf);
-
-                    model.b2[g] += lr;
-                    model.b2[p] -= lr;
-
-                    for j in 0..hidden_dim {
-                        let hj = h_buf[j];
-                        let w2_g = model.w2[g * hidden_dim + j];
-                        let w2_p = model.w2[p * hidden_dim + j];
-                        dh_buf[j] = if hj > 0.0 { w2_g - w2_p } else { 0.0 };
-                        model.w2[g * hidden_dim + j] += lr * hj;
-                        model.w2[p * hidden_dim + j] -= lr * hj;
-                    }
+                    model.b2[0] += lr * d[0];
+                    model.b2[1] += lr * d[1];
 
                     dx_buf.fill(0.0);
-                    for j in 0..hidden_dim {
-                        let grad_h = dh_buf[j];
+                    for (j, &grad_h) in dh_buf.iter().enumerate() {
                         if grad_h == 0.0 {
                             continue;
                         }
                         model.b1[j] += lr * grad_h;
-                        let row_base = j * input_dim;
-                        for k in 0..input_dim {
-                            let w_jk = model.w1[row_base + k];
-                            dx_buf[k] += grad_h * w_jk;
-                            model.w1[row_base + k] += lr * grad_h * x_buf[k];
+                        let row = &mut model.w1[j * input_dim..(j + 1) * input_dim];
+                        for ((w, dx), &xv) in
+                            row.iter_mut().zip(dx_buf.iter_mut()).zip(x_buf.iter())
+                        {
+                            *dx += grad_h * *w;
+                            *w += lr * grad_h * xv;
                         }
                     }
-
                     model.update_embeddings(chars, pos, &dx_buf, lr);
                 }
             }
 
             if config.polyak_average && epoch >= avg_start_epoch {
                 avg_count += 1;
-                for (a, &v) in avg_char_emb.iter_mut().zip(model.char_emb.iter()) {
-                    *a += v;
-                }
-                for (a, &v) in avg_bigram_emb.iter_mut().zip(model.bigram_emb.iter()) {
-                    *a += v;
-                }
-                for (a, &v) in avg_w1.iter_mut().zip(model.w1.iter()) {
-                    *a += v;
-                }
-                for (a, &v) in avg_b1.iter_mut().zip(model.b1.iter()) {
-                    *a += v;
-                }
-                for (a, &v) in avg_w2.iter_mut().zip(model.w2.iter()) {
-                    *a += v;
-                }
-                for i in 0..2 {
-                    avg_b2[i] += model.b2[i];
-                    for j in 0..2 {
-                        avg_trans[i][j] += model.trans[i][j];
-                    }
-                }
+                model.params_accumulate(&mut avg);
             }
         }
 
         if config.polyak_average && avg_count > 0 {
-            let inv = 1.0 / (avg_count as f32);
-            for (dst, &sum) in model.char_emb.iter_mut().zip(avg_char_emb.iter()) {
-                *dst = sum * inv;
-            }
-            for (dst, &sum) in model.bigram_emb.iter_mut().zip(avg_bigram_emb.iter()) {
-                *dst = sum * inv;
-            }
-            for (dst, &sum) in model.w1.iter_mut().zip(avg_w1.iter()) {
-                *dst = sum * inv;
-            }
-            for (dst, &sum) in model.b1.iter_mut().zip(avg_b1.iter()) {
-                *dst = sum * inv;
-            }
-            for (dst, &sum) in model.w2.iter_mut().zip(avg_w2.iter()) {
-                *dst = sum * inv;
-            }
-            for i in 0..2 {
-                model.b2[i] = avg_b2[i] * inv;
-                for j in 0..2 {
-                    model.trans[i][j] = avg_trans[i][j] * inv;
-                }
-            }
+            model.params_set_average(&avg, avg_count);
         }
 
         model
@@ -356,6 +309,46 @@ impl CharViterbiSegmenter {
     pub fn default_thai() -> Self {
         let corpus = built_in_seg_corpus();
         Self::train(&corpus, SegTrainConfig::default())
+    }
+
+    fn params_snapshot_zeroed(&self) -> [Vec<f32>; 5] {
+        [
+            vec![0.0; self.char_emb.len()],
+            vec![0.0; self.bigram_emb.len()],
+            vec![0.0; self.w1.len()],
+            vec![0.0; self.b1.len() + 2],
+            vec![0.0; self.w2.len()],
+        ]
+    }
+
+    fn params_accumulate(&self, acc: &mut [Vec<f32>; 5]) {
+        let add = |dst: &mut Vec<f32>, src: &[f32]| {
+            for (a, &v) in dst.iter_mut().zip(src) {
+                *a += v;
+            }
+        };
+        add(&mut acc[0], &self.char_emb);
+        add(&mut acc[1], &self.bigram_emb);
+        add(&mut acc[2], &self.w1);
+        let b1b2: Vec<f32> = self.b1.iter().copied().chain(self.b2).collect();
+        add(&mut acc[3], &b1b2);
+        add(&mut acc[4], &self.w2);
+    }
+
+    fn params_set_average(&mut self, acc: &[Vec<f32>; 5], count: usize) {
+        let inv = 1.0 / count as f32;
+        let set = |dst: &mut [f32], src: &[f32]| {
+            for (d, &s) in dst.iter_mut().zip(src) {
+                *d = s * inv;
+            }
+        };
+        set(&mut self.char_emb, &acc[0]);
+        set(&mut self.bigram_emb, &acc[1]);
+        set(&mut self.w1, &acc[2]);
+        let nb1 = self.b1.len();
+        set(&mut self.b1, &acc[3][..nb1]);
+        self.b2 = [acc[3][nb1] * inv, acc[3][nb1 + 1] * inv];
+        set(&mut self.w2, &acc[4]);
     }
 
     #[inline]
@@ -457,15 +450,12 @@ impl CharViterbiSegmenter {
 
     #[inline]
     fn forward_pos(&self, x: &[f32], h_out: &mut [f32]) -> [f32; 2] {
-        for j in 0..self.hidden_dim {
-            let mut sum = self.b1[j];
+        for (j, (h, &b)) in h_out.iter_mut().zip(self.b1.iter()).enumerate() {
             let base = j * self.input_dim;
-            if let Some(row) = self.w1.get(base..base + self.input_dim) {
-                for (&w, &xv) in row.iter().zip(x.iter()) {
-                    sum += w * xv;
-                }
-            }
-            h_out[j] = if sum > 0.0 { sum } else { 0.0 };
+            let sum = b + self.w1.get(base..base + self.input_dim).map_or(0.0, |row| {
+                row.iter().zip(x).map(|(w, xv)| w * xv).sum::<f32>()
+            });
+            *h = sum.max(0.0);
         }
 
         let mut emit = self.b2;
@@ -537,7 +527,8 @@ impl CharViterbiSegmenter {
 
         for pos in 0..n {
             self.build_input(&chars, pos, &mut x_buf);
-            emissions.push(self.forward_pos(&x_buf, &mut h_buf));
+            let p = softmax2(self.forward_pos(&x_buf, &mut h_buf));
+            emissions.push([p[0].max(1e-9).ln(), p[1].max(1e-9).ln()]);
         }
 
         let labels = self.viterbi_decode(&emissions);
@@ -590,9 +581,9 @@ impl CharViterbiSegmenter {
         thread::scope(|scope| {
             let mut handles = Vec::with_capacity(workers);
             for chunk in texts.chunks(chunk_size) {
-                handles.push(scope.spawn(move || {
-                    chunk.iter().map(|&t| self.segment(t)).collect::<Vec<_>>()
-                }));
+                handles.push(
+                    scope.spawn(move || chunk.iter().map(|&t| self.segment(t)).collect::<Vec<_>>()),
+                );
             }
             for h in handles {
                 if let Ok(part) = h.join() {
@@ -645,12 +636,20 @@ impl CharViterbiSegmenter {
         }
 
         let precision = if pred_total == 0 {
-            if gold_total == 0 { 1.0 } else { 0.0 }
+            if gold_total == 0 {
+                1.0
+            } else {
+                0.0
+            }
         } else {
             tp as f64 / pred_total as f64
         };
         let recall = if gold_total == 0 {
-            if pred_total == 0 { 1.0 } else { 0.0 }
+            if pred_total == 0 {
+                1.0
+            } else {
+                0.0
+            }
         } else {
             tp as f64 / gold_total as f64
         };
@@ -715,7 +714,9 @@ impl CharViterbiSegmenter {
             return Err(Error::InvalidModel(String::from("invalid .tseg header")));
         }
         if bytes.get(4) != Some(&SEG_VERSION) {
-            return Err(Error::InvalidModel(String::from("unsupported .tseg version")));
+            return Err(Error::InvalidModel(String::from(
+                "unsupported .tseg version",
+            )));
         }
 
         let char_dim = read_u32(bytes, 5)? as usize;
@@ -730,7 +731,9 @@ impl CharViterbiSegmenter {
             || !char_buckets.is_power_of_two()
             || !bigram_buckets.is_power_of_two()
         {
-            return Err(Error::InvalidModel(String::from("invalid .tseg dimensions")));
+            return Err(Error::InvalidModel(String::from(
+                "invalid .tseg dimensions",
+            )));
         }
 
         let win_width = 2 * radius + 1;
@@ -809,9 +812,26 @@ fn built_in_seg_corpus() -> Vec<Vec<&'static str>> {
         vec!["นักเรียน", "อ่าน", "หนังสือ", "ใน", "ห้องสมุด"],
         vec!["รัฐบาล", "และ", "ภาคเอกชน", "ร่วมมือ", "กัน", "พัฒนา", "ประเทศ"],
         vec!["เธอ", "ซื้อ", "กาแฟ", "ที่", "ร้าน", "ใกล้", "บ้าน"],
-        vec!["ระบบ", "ประมวลผล", "ภาษาไทย", "ทำงาน", "เร็ว", "และ", "แม่นยำ"],
+        vec![
+            "ระบบ",
+            "ประมวลผล",
+            "ภาษาไทย",
+            "ทำงาน",
+            "เร็ว",
+            "และ",
+            "แม่นยำ",
+        ],
         vec!["แม่", "ทำอาหาร", "อร่อย", "แต่", "พ่อ", "ชอบ", "กิน", "ผลไม้"],
-        vec!["นักวิจัย", "ทดสอบ", "โมเดล", "ตัดคำ", "ภาษาไทย", "บน", "ข้อมูล", "จริง"],
+        vec![
+            "นักวิจัย",
+            "ทดสอบ",
+            "โมเดล",
+            "ตัดคำ",
+            "ภาษาไทย",
+            "บน",
+            "ข้อมูล",
+            "จริง",
+        ],
     ]
 }
 
@@ -827,7 +847,11 @@ mod tests {
             vec!["ฉัน", "กิน", "ข้าว", "ที่", "บ้าน"]
         );
 
-        let batch = ["ฉันกินข้าวที่บ้าน", "เราพัฒนาระบบภาษาไทยด้วยRust", "วันนี้อากาศดีมากครับ"];
+        let batch = [
+            "ฉันกินข้าวที่บ้าน",
+            "เราพัฒนาระบบภาษาไทยด้วยRust",
+            "วันนี้อากาศดีมากครับ",
+        ];
         let single: Vec<Vec<&str>> = batch.iter().map(|&t| seg.segment(t)).collect();
         let parallel = seg.segment_batch(&batch, 2);
         assert_eq!(single, parallel);

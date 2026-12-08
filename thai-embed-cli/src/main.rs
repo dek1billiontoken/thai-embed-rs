@@ -6,7 +6,11 @@ use std::fs;
 use std::process;
 use std::time::Instant;
 
-use thai_embed_core::{chunk_text, royal_to_common, CharViterbiSegmenter, ChunkConfig, ColbertIndex, FusionMode, HybridIndex, SegTrainConfig, SemanticIndex, ThaiEmbedModel, TrainConfig};
+use thai_embed_core::{
+    chunk_text, cluster_table, royal_to_common, units, CharViterbiSegmenter, ChunkConfig,
+    ColbertIndex, FusionMode, HybridIndex, SegTrainConfig, SemanticIndex, ThaiEmbedModel,
+    TrainConfig,
+};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -17,8 +21,13 @@ fn print_usage() {
     println!("  thai-embed <COMMAND> [OPTIONS]");
     println!();
     println!("COMMANDS:");
-    println!("  train <corpus.txt> <out.temb> [--dim 64] [--epochs 20] [--int8]");
-    println!("                                  Train FastText SGNS embeddings on whitespace-tokenized lines");
+    println!("  train <corpus.txt> <out.temb> [--dim 64] [--epochs 20] [--int8] [--unit word|char|char2|char3] [--seg m.tseg]");
+    println!("                                  Train FastText SGNS embeddings (word unit: whitespace-tokenized lines;");
+    println!(
+        "                                  --seg segments raw lines with a .tseg model first)"
+    );
+    println!("  cluster <model.temb> <out.tsv> <k[,k...]>");
+    println!("                                  Spherical k-means over the vocabulary: token<TAB>cluster id per k");
     println!("  embed [--model m.temb] [--json] <text>");
     println!("                                  Compute sentence embedding vector");
     println!("  sim [--model m.temb] <text1> <text2>");
@@ -26,13 +35,19 @@ fn print_usage() {
     println!("  similar [--model m.temb] <word> [top_k]");
     println!("                                  Find nearest neighbor words in vocabulary");
     println!("  train-seg <pipe_corpus.txt> <out.tseg> [--epochs 20]");
-    println!("                                  Train Neural Character-Embedding + Viterbi segmenter");
+    println!(
+        "                                  Train Neural Character-Embedding + Viterbi segmenter"
+    );
     println!("  seg [--model m.tseg] <text>     Segment raw Thai text using Character-Embedding + Viterbi");
     println!("  eval-seg <model.tseg> <test.txt> Evaluate word Precision/Recall/F1 on `|`-delimited test file");
     println!("  royal <tokenized_text>          Translate Thai Royal Vocabulary (คำราชาศัพท์) to common Thai");
     println!("  chunk [--max 500] [--overlap 100] <text>");
-    println!("                                  Split long Thai text into sentence-aware RAG chunks");
-    println!("  bench                           Run std::time::Instant throughput & latency benchmark");
+    println!(
+        "                                  Split long Thai text into sentence-aware RAG chunks"
+    );
+    println!(
+        "  bench                           Run std::time::Instant throughput & latency benchmark"
+    );
     println!("  -V, --version                   Print version");
 }
 
@@ -71,6 +86,8 @@ fn cmd_train(args: &[String]) {
 
     let mut cfg = TrainConfig::default();
     let mut quantize_int8 = false;
+    let mut unit = String::from("word");
+    let mut seg_model: Option<String> = None;
     let mut i = 2usize;
     while i < args.len() {
         match args[i].as_str() {
@@ -93,6 +110,18 @@ fn cmd_train(args: &[String]) {
                 }
             }
             "--int8" => quantize_int8 = true,
+            "--unit" => {
+                if let Some(v) = args.get(i + 1) {
+                    unit = v.clone();
+                    i += 1;
+                }
+            }
+            "--seg" => {
+                if let Some(v) = args.get(i + 1) {
+                    seg_model = Some(v.clone());
+                    i += 1;
+                }
+            }
             _ => {}
         }
         i += 1;
@@ -106,11 +135,31 @@ fn cmd_train(args: &[String]) {
         }
     };
 
-    let sentences: Vec<Vec<&str>> = raw
-        .lines()
-        .map(|l| l.split_whitespace().collect::<Vec<_>>())
-        .filter(|s| s.len() >= 2)
-        .collect();
+    // Raw (unsegmented) text: segment each line with a `.tseg` model first.
+    let segmented: Option<String> = seg_model.as_deref().map(|path| {
+        let seg = CharViterbiSegmenter::load_from_file(path).unwrap_or_else(|e| {
+            eprintln!("error: failed to load segmenter '{path}': {e}");
+            process::exit(1);
+        });
+        let lines: Vec<&str> = raw.lines().collect();
+        seg.segment_batch(&lines, 4)
+            .iter()
+            .map(|toks| toks.join(" "))
+            .collect::<Vec<_>>()
+            .join("\n")
+    });
+    let text = segmented.as_deref().unwrap_or(&raw);
+    let split: fn(&str) -> Vec<String> = match unit.as_str() {
+        "word" => units::words,
+        "char" => units::chars,
+        "char2" => |l| units::char_ngrams(l, 2),
+        "char3" => |l| units::char_ngrams(l, 3),
+        other => {
+            eprintln!("error: unknown --unit '{other}' (word, char, char2, char3)");
+            process::exit(1);
+        }
+    };
+    let sentences: Vec<Vec<String>> = text.lines().map(split).filter(|s| s.len() >= 2).collect();
 
     let t0 = Instant::now();
     let model = ThaiEmbedModel::train(&sentences, cfg);
@@ -143,7 +192,16 @@ fn cmd_bench() {
     let f32_bytes = model.to_bytes(false);
     let int8_bytes = model.to_bytes(true);
 
-    let tokens = ["วิศวกร", "เขียน", "โปรแกรม", "ภาษา", "Rust", "เร็ว", "และ", "ปลอดภัย"];
+    let tokens = [
+        "วิศวกร",
+        "เขียน",
+        "โปรแกรม",
+        "ภาษา",
+        "Rust",
+        "เร็ว",
+        "และ",
+        "ปลอดภัย",
+    ];
     let chars: Vec<char> = "ภาษาไทยบริสุทธิ์".chars().collect();
 
     let iters = 10_000;
@@ -186,7 +244,6 @@ fn cmd_bench() {
     }
     let search_us = (t3.elapsed().as_secs_f64() * 1_000_000.0) / 1_000.0;
 
-
     println!(
         "=== thai-embed Benchmark (dim={}, vocab={}, buckets={}) ===",
         model.dim(),
@@ -200,15 +257,35 @@ fn cmd_bench() {
         int8_bytes.len() as f64 / 1024.0,
         f32_bytes.len() as f64 / int8_bytes.len().max(1) as f64
     );
-    println!("embed_word (subword)     : {:>6.2} µs/call ({:.0} words/s)", word_us, 1_000_000.0 / word_us);
-    println!("embed_sentence (8 toks)  : {:>6.2} µs/call ({:.0} sents/s)", sent_us, 1_000_000.0 / sent_us);
-    println!("embed_char_window (w=5)  : {:>6.2} µs/call ({:.0} windows/s)", char_win_us, 1_000_000.0 / char_win_us);
-    println!("SemanticIndex (1,000 doc): {:>6.2} µs/query ({:.0} QPS)", search_us, 1_000_000.0 / search_us);
+    println!(
+        "embed_word (subword)     : {:>6.2} µs/call ({:.0} words/s)",
+        word_us,
+        1_000_000.0 / word_us
+    );
+    println!(
+        "embed_sentence (8 toks)  : {:>6.2} µs/call ({:.0} sents/s)",
+        sent_us,
+        1_000_000.0 / sent_us
+    );
+    println!(
+        "embed_char_window (w=5)  : {:>6.2} µs/call ({:.0} windows/s)",
+        char_win_us,
+        1_000_000.0 / char_win_us
+    );
+    println!(
+        "SemanticIndex (1,000 doc): {:>6.2} µs/query ({:.0} QPS)",
+        search_us,
+        1_000_000.0 / search_us
+    );
 
     let mut hidx = HybridIndex::new(model.dim());
     for i in 0..1_000 {
         if i % 3 == 0 {
-            hidx.add_document(&model, "tech", &["เขียน", "โปรแกรม", "Rust", "ซอฟต์แวร์", "ฐานข้อมูล"]);
+            hidx.add_document(
+                &model,
+                "tech",
+                &["เขียน", "โปรแกรม", "Rust", "ซอฟต์แวร์", "ฐานข้อมูล"],
+            );
         } else if i % 3 == 1 {
             hidx.add_document(&model, "food", &["กิน", "ส้มตำ", "ข้าวผัด", "อร่อย"]);
         } else {
@@ -221,12 +298,20 @@ fn cmd_bench() {
         sink += hits.first().map_or(0.0, |h| h.score);
     }
     let hyb_us = (t_hyb.elapsed().as_secs_f64() * 1_000_000.0) / 1_000.0;
-    println!("HybridIndex RRF (1K doc) : {:>6.2} µs/query ({:.0} QPS)", hyb_us, 1_000_000.0 / hyb_us);
+    println!(
+        "HybridIndex RRF (1K doc) : {:>6.2} µs/query ({:.0} QPS)",
+        hyb_us,
+        1_000_000.0 / hyb_us
+    );
 
     let mut cidx = ColbertIndex::new(model.dim());
     for i in 0..1_000 {
         if i % 3 == 0 {
-            cidx.add_document(&model, "tech", &["เขียน", "โปรแกรม", "Rust", "ซอฟต์แวร์", "ฐานข้อมูล"]);
+            cidx.add_document(
+                &model,
+                "tech",
+                &["เขียน", "โปรแกรม", "Rust", "ซอฟต์แวร์", "ฐานข้อมูล"],
+            );
         } else if i % 3 == 1 {
             cidx.add_document(&model, "royal", &["เสวย", "พระกระยาหาร", "ที่", "พระตำหนัก"]);
         } else {
@@ -239,7 +324,11 @@ fn cmd_bench() {
         sink += hits.first().map_or(0.0, |h| h.score);
     }
     let col_us = (t_col.elapsed().as_secs_f64() * 1_000_000.0) / 1_000.0;
-    println!("Colbert MaxSim (1K->20)  : {:>6.2} µs/query ({:.0} QPS)", col_us, 1_000_000.0 / col_us);
+    println!(
+        "Colbert MaxSim (1K->20)  : {:>6.2} µs/query ({:.0} QPS)",
+        col_us,
+        1_000_000.0 / col_us
+    );
 
     // 100 KB long-document chunking benchmark
     let long_para = "รัฐบาลและภาคเอกชนร่วมมือกันพัฒนาระบบประมวลผลภาษาไทยด้วยภาษา Rust อย่างรวดเร็วครับ          วิศวกรออกแบบโครงสร้างข้อมูลเพื่อรองรับเอกสารขนาดใหญ่และค้นหาแบบ Hybrid แล้ว         เสด็จพระราชดำเนินไปเสวยพระกระยาหารที่พระตำหนักและเยี่ยมประชาชนในจังหวัดเชียงใหม่ครับ
@@ -261,7 +350,8 @@ fn cmd_bench() {
     let t_seg_train = Instant::now();
     let seg = CharViterbiSegmenter::default_thai();
     let seg_train_ms = t_seg_train.elapsed().as_secs_f64() * 1_000.0;
-    let seg_sample = "รัฐบาลและภาคเอกชนร่วมมือกันพัฒนาระบบประมวลผลภาษาไทยด้วยRustที่ทำงานเร็วและแม่นยำ".repeat(4);
+    let seg_sample =
+        "รัฐบาลและภาคเอกชนร่วมมือกันพัฒนาระบบประมวลผลภาษาไทยด้วยRustที่ทำงานเร็วและแม่นยำ".repeat(4);
     let seg_chars = seg_sample.chars().count();
     let seg_iters = 500;
     let t_seg = Instant::now();
@@ -271,13 +361,17 @@ fn cmd_bench() {
     }
     let seg_secs = t_seg.elapsed().as_secs_f64();
     let seg_chars_s = (seg_chars * seg_iters) as f64 / seg_secs;
-    if seg_sink == usize::MAX || sink.is_nan() { println!("{seg_sink} {sink}"); }
+    if seg_sink == usize::MAX || sink.is_nan() {
+        println!("{seg_sink} {sink}");
+    }
     let batch_lines: Vec<&str> = vec![seg_sample.as_str(); 500];
     let t_par = Instant::now();
     let par_res = seg.segment_batch(&batch_lines, 0);
     let par_secs = t_par.elapsed().as_secs_f64();
     let par_chars_s = (seg_chars * batch_lines.len()) as f64 / par_secs;
-    if par_res.is_empty() { println!("empty"); }
+    if par_res.is_empty() {
+        println!("empty");
+    }
     println!(
         "CharViterbi (1 thread)   : {:.0} chars/s | train={:.1} ms | .tseg={:.1} KB",
         seg_chars_s,
@@ -407,7 +501,12 @@ fn main() {
                     eprintln!("error: {e}");
                     process::exit(1);
                 }
-                println!("Trained {} sentences in {:.1} ms -> {}", sents.len(), ms, out_path);
+                println!(
+                    "Trained {} sentences in {:.1} ms -> {}",
+                    sents.len(),
+                    ms,
+                    out_path
+                );
             } else {
                 print_usage();
             }
@@ -516,8 +615,38 @@ fn main() {
                 print_usage();
             } else {
                 for ch in chunk_text(&text, cfg) {
-                    println!("[chunk {} | {}..{}] {}", ch.index, ch.byte_start, ch.byte_end, ch.text);
+                    println!(
+                        "[chunk {} | {}..{}] {}",
+                        ch.index, ch.byte_start, ch.byte_end, ch.text
+                    );
                 }
+            }
+        }
+        Some("cluster") => {
+            let rest = args.get(2..).unwrap_or(&[]);
+            if let (Some(m), Some(out), Some(ks)) = (rest.first(), rest.get(1), rest.get(2)) {
+                let ks: Vec<usize> = ks.split(',').filter_map(|k| k.parse().ok()).collect();
+                if ks.is_empty() {
+                    eprintln!("error: give cluster counts like 64,512");
+                    process::exit(1);
+                }
+                let model = ThaiEmbedModel::load_from_file(m).unwrap_or_else(|e| {
+                    eprintln!("error: failed to load model '{m}': {e}");
+                    process::exit(1);
+                });
+                let t0 = Instant::now();
+                if let Err(e) = fs::write(out, cluster_table(&model, &ks, 25, 1)) {
+                    eprintln!("error: failed to write '{out}': {e}");
+                    process::exit(1);
+                }
+                println!(
+                    "clustered {} words into {:?} in {:.1} ms -> {out}",
+                    model.vocab_size(),
+                    ks,
+                    t0.elapsed().as_secs_f64() * 1_000.0
+                );
+            } else {
+                print_usage();
             }
         }
         Some("bench") => cmd_bench(),
