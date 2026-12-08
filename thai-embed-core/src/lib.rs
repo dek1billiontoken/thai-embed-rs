@@ -15,7 +15,7 @@ pub mod subword;
 pub mod units;
 
 pub use chunker::{chunk_text, ChunkConfig, TextChunk};
-pub use cluster::{cluster_table, spherical_kmeans};
+pub use cluster::{cluster_table, cluster_table_top, spherical_kmeans};
 pub use colbert::{encode_contextual_tokens, ColbertHit, ColbertIndex};
 pub use error::{Error, Result};
 pub use hybrid::{FusionMode, HybridHit, HybridIndex};
