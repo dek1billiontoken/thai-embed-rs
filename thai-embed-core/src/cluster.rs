@@ -87,9 +87,22 @@ pub fn spherical_kmeans(data: &[f32], dim: usize, k: usize, iters: usize, seed: 
 /// a `#k<TAB>k0<TAB>k1...` header, then `token<TAB>id_k0<TAB>id_k1...`.
 #[must_use]
 pub fn cluster_table(model: &ThaiEmbedModel, ks: &[usize], iters: usize, seed: u64) -> String {
+    cluster_table_top(model, ks, iters, seed, usize::MAX)
+}
+
+/// Like [`cluster_table`], but only the `top` most frequent vocabulary words
+/// (the vocabulary is stored in frequency order).
+pub fn cluster_table_top(
+    model: &ThaiEmbedModel,
+    ks: &[usize],
+    iters: usize,
+    seed: u64,
+    top: usize,
+) -> String {
     let dim = model.dim();
-    let mut data = Vec::with_capacity(model.vocab().len() * dim);
-    for w in model.vocab() {
+    let vocab = &model.vocab()[..model.vocab().len().min(top)];
+    let mut data = Vec::with_capacity(vocab.len() * dim);
+    for w in vocab {
         let mut v = model.embed_word(w);
         l2_normalize_in_place(&mut v);
         data.extend(v);
@@ -104,7 +117,7 @@ pub fn cluster_table(model: &ThaiEmbedModel, ks: &[usize], iters: usize, seed: u
         out.push_str(&k.to_string());
     }
     out.push('\n');
-    for (i, w) in model.vocab().iter().enumerate() {
+    for (i, w) in vocab.iter().enumerate() {
         if w.contains(['\t', '\n']) {
             continue;
         }

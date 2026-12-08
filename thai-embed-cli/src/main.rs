@@ -7,7 +7,7 @@ use std::process;
 use std::time::Instant;
 
 use thai_embed_core::{
-    chunk_text, cluster_table, royal_to_common, units, CharViterbiSegmenter, ChunkConfig,
+    chunk_text, cluster_table_top, royal_to_common, units, CharViterbiSegmenter, ChunkConfig,
     ColbertIndex, FusionMode, HybridIndex, SegTrainConfig, SemanticIndex, ThaiEmbedModel,
     TrainConfig,
 };
@@ -26,7 +26,7 @@ fn print_usage() {
     println!(
         "                                  --seg segments raw lines with a .tseg model first)"
     );
-    println!("  cluster <model.temb> <out.tsv> <k[,k...]>");
+    println!("  cluster <model.temb> <out.tsv> <k[,k...]> [--top N]");
     println!("                                  Spherical k-means over the vocabulary: token<TAB>cluster id per k");
     println!("  embed [--model m.temb] [--json] <text>");
     println!("                                  Compute sentence embedding vector");
@@ -639,18 +639,24 @@ fn main() {
                     eprintln!("error: give cluster counts like 64,512");
                     process::exit(1);
                 }
+                let top = rest
+                    .iter()
+                    .position(|a| a == "--top")
+                    .and_then(|i| rest.get(i + 1))
+                    .and_then(|n| n.parse().ok())
+                    .unwrap_or(usize::MAX);
                 let model = ThaiEmbedModel::load_from_file(m).unwrap_or_else(|e| {
                     eprintln!("error: failed to load model '{m}': {e}");
                     process::exit(1);
                 });
                 let t0 = Instant::now();
-                if let Err(e) = fs::write(out, cluster_table(&model, &ks, 25, 1)) {
+                if let Err(e) = fs::write(out, cluster_table_top(&model, &ks, 25, 1, top)) {
                     eprintln!("error: failed to write '{out}': {e}");
                     process::exit(1);
                 }
                 println!(
                     "clustered {} words into {:?} in {:.1} ms -> {out}",
-                    model.vocab_size(),
+                    model.vocab_size().min(top),
                     ks,
                     t0.elapsed().as_secs_f64() * 1_000.0
                 );
