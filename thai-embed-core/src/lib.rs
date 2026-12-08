@@ -1,10 +1,7 @@
-//! Zero-dependency Pure Rust Thai Embedding & Neural Character-Viterbi Engine (`std` only).
-//!
-//! Provides FastText-style subword/character/sentence embeddings, Skip-gram Negative Sampling
-//! (SGNS) training, compact `f32`/`int8` binary serialization (`.temb`), cosine vector search,
-//! and a Pure Rust Neural Character-Embedding + Viterbi word segmenter (`.tseg`).
+//! Zero-dependency Pure Rust Thai Embedding, Hybrid RAG & Neural Character-Viterbi Engine (`std` only).
 
 pub mod error;
+pub mod hybrid;
 pub mod index;
 pub mod math;
 pub mod model;
@@ -12,6 +9,7 @@ pub mod segmenter;
 pub mod subword;
 
 pub use error::{Error, Result};
+pub use hybrid::{FusionMode, HybridHit, HybridIndex};
 pub use index::{SearchHit, SemanticIndex};
 pub use math::{cosine_similarity, dot, l2_norm, l2_normalize_in_place};
 pub use model::{ThaiEmbedModel, TrainConfig};

@@ -6,7 +6,7 @@ use std::fs;
 use std::process;
 use std::time::Instant;
 
-use thai_embed_core::{CharViterbiSegmenter, SegTrainConfig, SemanticIndex, ThaiEmbedModel, TrainConfig};
+use thai_embed_core::{CharViterbiSegmenter, FusionMode, HybridIndex, SegTrainConfig, SemanticIndex, ThaiEmbedModel, TrainConfig};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -204,6 +204,24 @@ fn cmd_bench() {
     println!("embed_sentence (8 toks)  : {:>6.2} µs/call ({:.0} sents/s)", sent_us, 1_000_000.0 / sent_us);
     println!("embed_char_window (w=5)  : {:>6.2} µs/call ({:.0} windows/s)", char_win_us, 1_000_000.0 / char_win_us);
     println!("SemanticIndex (1,000 doc): {:>6.2} µs/query ({:.0} QPS)", search_us, 1_000_000.0 / search_us);
+
+    let mut hidx = HybridIndex::new(model.dim());
+    for i in 0..1_000 {
+        if i % 3 == 0 {
+            hidx.add_document(&model, "tech", &["เขียน", "โปรแกรม", "Rust", "ซอฟต์แวร์", "ฐานข้อมูล"]);
+        } else if i % 3 == 1 {
+            hidx.add_document(&model, "food", &["กิน", "ส้มตำ", "ข้าวผัด", "อร่อย"]);
+        } else {
+            hidx.add_document(&model, "travel", &["ขึ้น", "รถไฟฟ้า", "ไป", "สนามบิน"]);
+        }
+    }
+    let t_hyb = Instant::now();
+    for _ in 0..1_000 {
+        let hits = hidx.search(&model, &["software", "Rust"], 5, FusionMode::default());
+        sink += hits.first().map_or(0.0, |h| h.score);
+    }
+    let hyb_us = (t_hyb.elapsed().as_secs_f64() * 1_000_000.0) / 1_000.0;
+    println!("HybridIndex RRF (1K doc) : {:>6.2} µs/query ({:.0} QPS)", hyb_us, 1_000_000.0 / hyb_us);
 
     let t_seg_train = Instant::now();
     let seg = CharViterbiSegmenter::default_thai();

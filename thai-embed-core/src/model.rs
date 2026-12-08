@@ -288,7 +288,7 @@ impl ThaiEmbedModel {
     #[must_use]
     pub fn default_thai() -> Self {
         let corpus = built_in_thai_corpus();
-        Self::train(
+        let mut model = Self::train(
             &corpus,
             TrainConfig {
                 dim: 64,
@@ -297,7 +297,10 @@ impl ThaiEmbedModel {
                 learning_rate: 0.08,
                 ..TrainConfig::default()
             },
-        )
+        );
+        model.remove_top_pc();
+        model.align_pairs(built_in_alignment_pairs(), 15, 0.15);
+        model
     }
 
     /// Returns the embedding dimension.
@@ -431,6 +434,161 @@ impl ThaiEmbedModel {
                 .unwrap_or(default_idf);
             for (dst, &v) in acc.iter_mut().zip(word_vec.iter()) {
                 *dst += v * weight;
+            }
+        }
+
+        l2_normalize_in_place(&mut acc);
+        acc
+    }
+
+    /// Performs contrastive alignment on parallel word pairs (e.g., Thai<->English or
+    /// Regional-Dialect<->Central Thai) so cross-lingual and dialect queries land in the same space.
+    pub fn align_pairs(&mut self, pairs: &[(&str, &str)], epochs: usize, lr: f32) {
+        if pairs.is_empty() || epochs == 0 {
+            return;
+        }
+        let vocab_size = self.vocab.len();
+        let mask = self.buckets - 1;
+        let mut va = vec![0.0f32; self.dim];
+        let mut vb = vec![0.0f32; self.dim];
+        let mut sub_a = Vec::with_capacity(24);
+        let mut sub_b = Vec::with_capacity(24);
+
+        for _ in 0..epochs {
+            for &(a, b) in pairs {
+                self.embed_word_into(a, &mut va);
+                self.embed_word_into(b, &mut vb);
+
+                // Pull a and b toward their midpoint
+                extract_subword_buckets(a, self.min_n, self.max_n, mask, &mut sub_a);
+                extract_subword_buckets(b, self.min_n, self.max_n, mask, &mut sub_b);
+
+                let a_id = self.word_to_id.get(a).copied();
+                let b_id = self.word_to_id.get(b).copied();
+
+                if let Some(id) = a_id {
+                    let base = id * self.dim;
+                    if let Some(dst) = self.input_vecs.get_mut(base..base + self.dim) {
+                        for d in 0..self.dim {
+                            dst[d] += lr * (vb[d] - va[d]);
+                        }
+                    }
+                }
+                for &bk in &sub_a {
+                    let base = (vocab_size + bk) * self.dim;
+                    if let Some(dst) = self.input_vecs.get_mut(base..base + self.dim) {
+                        let step = lr / (sub_a.len().max(1) as f32);
+                        for d in 0..self.dim {
+                            dst[d] += step * (vb[d] - va[d]);
+                        }
+                    }
+                }
+
+                if let Some(id) = b_id {
+                    let base = id * self.dim;
+                    if let Some(dst) = self.input_vecs.get_mut(base..base + self.dim) {
+                        for d in 0..self.dim {
+                            dst[d] += lr * (va[d] - vb[d]);
+                        }
+                    }
+                }
+                for &bk in &sub_b {
+                    let base = (vocab_size + bk) * self.dim;
+                    if let Some(dst) = self.input_vecs.get_mut(base..base + self.dim) {
+                        let step = lr / (sub_b.len().max(1) as f32);
+                        for d in 0..self.dim {
+                            dst[d] += step * (va[d] - vb[d]);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Removes the dominant common direction (All-but-the-Top 1-step power-iteration PCA)
+    /// across vocabulary vectors to eliminate anisotropy and sharpen cosine similarity.
+    pub fn remove_top_pc(&mut self) {
+        let n = self.vocab.len();
+        if n < 4 {
+            return;
+        }
+        // 1. Compute mean vector over vocab
+        let mut mean = vec![0.0f32; self.dim];
+        for id in 0..n {
+            let base = id * self.dim;
+            if let Some(row) = self.input_vecs.get(base..base + self.dim) {
+                for (m, &v) in mean.iter_mut().zip(row.iter()) {
+                    *m += v;
+                }
+            }
+        }
+        let inv_n = 1.0 / (n as f32);
+        for m in &mut mean {
+            *m *= inv_n;
+        }
+
+        // 2. Power iteration (8 steps) for top principal component u1
+        let mut u = vec![1.0 / (self.dim as f32).sqrt(); self.dim];
+        let mut next_u = vec![0.0f32; self.dim];
+        for _ in 0..8 {
+            for x in &mut next_u {
+                *x = 0.0;
+            }
+            for id in 0..n {
+                let base = id * self.dim;
+                if let Some(row) = self.input_vecs.get(base..base + self.dim) {
+                    let mut proj = 0.0f32;
+                    for d in 0..self.dim {
+                        proj += (row[d] - mean[d]) * u[d];
+                    }
+                    for d in 0..self.dim {
+                        next_u[d] += proj * (row[d] - mean[d]);
+                    }
+                }
+            }
+            l2_normalize_in_place(&mut next_u);
+            u.copy_from_slice(&next_u);
+        }
+
+        // 3. Project out mean + u1 from vocab rows
+        for id in 0..n {
+            let base = id * self.dim;
+            if let Some(row) = self.input_vecs.get_mut(base..base + self.dim) {
+                let mut proj = 0.0f32;
+                for d in 0..self.dim {
+                    row[d] -= mean[d];
+                    proj += row[d] * u[d];
+                }
+                for d in 0..self.dim {
+                    row[d] -= proj * u[d];
+                }
+            }
+        }
+    }
+
+    /// Computes a Smooth Inverse Frequency (SIF) weighted, L2-normalized sentence embedding.
+    #[must_use]
+    pub fn embed_sentence_sif<S: AsRef<str>>(&self, tokens: &[S]) -> Vec<f32> {
+        let mut acc = vec![0.0f32; self.dim];
+        let mut word_vec = vec![0.0f32; self.dim];
+        let a = 0.001f32;
+
+        for tok in tokens {
+            let w = tok.as_ref().trim();
+            if w.is_empty() {
+                continue;
+            }
+            self.embed_word_into(w, &mut word_vec);
+            // Derive smooth frequency weight from IDF (rarer words get higher weight)
+            let idf_val = self
+                .word_to_id
+                .get(w)
+                .and_then(|&id| self.idf.get(id).copied())
+                .unwrap_or(2.2);
+            let pseudo_prob = (-idf_val).exp();
+            let sif_weight = a / (a + pseudo_prob);
+            for (dst, &v) in acc.iter_mut().zip(word_vec.iter()) {
+                *dst += v * sif_weight;
             }
         }
 
@@ -701,6 +859,37 @@ fn built_in_thai_corpus() -> Vec<Vec<&'static str>> {
         vec!["นักลงทุน", "ซื้อ", "หุ้น", "ใน", "ตลาดหลักทรัพย์", "เพื่อ", "กำไร"],
         vec!["เศรษฐกิจ", "ดิจิทัล", "เติบโต", "สร้าง", "รายได้", "และ", "ธุรกิจ", "ใหม่"],
         vec!["บริษัท", "วางแผน", "การตลาด", "เพื่อ", "เพิ่ม", "ยอดขาย", "สินค้า"],
+    ]
+}
+
+fn built_in_alignment_pairs() -> &'static [(&'static str, &'static str)] {
+    &[
+        // Cross-lingual Thai <-> English
+        ("ซอฟต์แวร์", "software"),
+        ("โปรแกรม", "program"),
+        ("ฐานข้อมูล", "database"),
+        ("ปัญญาประดิษฐ์", "ai"),
+        ("คอมพิวเตอร์", "computer"),
+        ("วิศวกร", "engineer"),
+        ("อาหาร", "food"),
+        ("อร่อย", "delicious"),
+        ("กาแฟ", "coffee"),
+        ("รถไฟฟ้า", "skytrain"),
+        ("สนามบิน", "airport"),
+        ("โรงแรม", "hotel"),
+        ("ธนาคาร", "bank"),
+        ("หุ้น", "stock"),
+        ("ธุรกิจ", "business"),
+        // Regional Dialects <-> Central Thai
+        ("แซ่บ", "อร่อย"),
+        ("หรอย", "อร่อย"),
+        ("ลำ", "อร่อย"),
+        ("เฮ็ด", "ทำ"),
+        ("เว้า", "พูด"),
+        ("อู้", "พูด"),
+        ("แหลง", "พูด"),
+        ("กาด", "ตลาด"),
+        ("หลาด", "ตลาด"),
     ]
 }
 
