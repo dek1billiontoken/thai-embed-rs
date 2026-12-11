@@ -30,6 +30,8 @@ fn print_usage() {
     println!("                                  Spherical k-means over the vocabulary: token<TAB>cluster id per k");
     println!("  embed [--model m.temb] [--json] <text>");
     println!("                                  Compute sentence embedding vector");
+    println!("  embed-lines [--model m.temb] [--sif]");
+    println!("                                  Embed each whitespace-tokenized stdin line; writes dim LE f32 per line");
     println!("  sim [--model m.temb] <text1> <text2>");
     println!("                                  Compute cosine similarity between two texts");
     println!("  similar [--model m.temb] <word> [top_k]");
@@ -66,6 +68,54 @@ fn load_or_default(model_path: Option<&str>) -> ThaiEmbedModel {
 
 fn split_tokens(text: &str) -> Vec<&str> {
     text.split_whitespace().collect()
+}
+
+/// Reads one whitespace-tokenized text per stdin line and writes each sentence
+/// embedding to stdout as `dim` little-endian f32 values (`--sif` for SIF weights).
+fn cmd_embed_lines(args: &[String]) {
+    use std::io::{BufRead, Write};
+    let mut model_path: Option<&str> = None;
+    let mut sif = false;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--model" => {
+                model_path = args.get(i + 1).map(String::as_str);
+                i += 1;
+            }
+            "--sif" => sif = true,
+            other => {
+                eprintln!("error: unknown option '{other}'");
+                process::exit(1);
+            }
+        }
+        i += 1;
+    }
+    let model = load_or_default(model_path);
+    let stdin = std::io::stdin();
+    let mut out = std::io::BufWriter::new(std::io::stdout().lock());
+    for line in stdin.lock().lines() {
+        let line = line.unwrap_or_else(|e| {
+            eprintln!("error: reading stdin: {e}");
+            process::exit(3);
+        });
+        let toks = split_tokens(&line);
+        let vec = if sif {
+            model.embed_sentence_sif(&toks)
+        } else {
+            model.embed_sentence(&toks)
+        };
+        let mut buf = Vec::with_capacity(vec.len() * 4);
+        for v in &vec {
+            buf.extend_from_slice(&v.to_le_bytes());
+        }
+        if out.write_all(&buf).is_err() {
+            process::exit(3);
+        }
+    }
+    if out.flush().is_err() {
+        process::exit(3);
+    }
 }
 
 fn cmd_train(args: &[String]) {
@@ -419,6 +469,7 @@ fn main() {
                 println!("dim={} | preview=[{}, ...]", vec.len(), preview.join(", "));
             }
         }
+        Some("embed-lines") => cmd_embed_lines(args.get(2..).unwrap_or(&[])),
         Some("sim") => {
             let mut model_path: Option<&str> = None;
             let mut texts: Vec<&str> = Vec::new();
