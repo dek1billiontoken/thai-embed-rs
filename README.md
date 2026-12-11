@@ -61,6 +61,34 @@ thai-embed royal "เสด็จพระราชดำเนิน ไป เ
 thai-embed chunk --max 500 --overlap 100 "ข้อความยาวภาษาไทย..."  
 ```
 
+## Released model: thai-embed-static-512
+
+[JonusNattapong/thai-embed-static-512](https://huggingface.co/JonusNattapong/thai-embed-static-512) is a 512-dimensional static Thai embedding. Each word has one vector, and no transformer runs at inference time. It ships in two forms:
+
+- `thai-embed-j512.temb`, for this crate;
+- a sentence-transformers `StaticEmbedding`.
+
+Scores on `MTEB(tha, v1)` (main score ×100, same task revisions for every system):
+
+| Model | Type | Mean, 14 tasks (no MrTidy) |
+|---|---|---:|
+| thai-embed-j512 (`.temb`, thai-nlp segmentation) | static | **54.4** |
+| thai-embed-static-512 (sentence-transformers) | static | **54.1** |
+| bekko-static-embedding-v1 | static | 51.6 |
+| potion-multilingual-128M | static | 45.0 (12 tasks) |
+| bekko-embedding-v1-a8m | transformer | 59.0 |
+
+The model was trained in two parts:
+
+- **Distillation:** student vectors learn to match [F2LLM-v2-330M](https://huggingface.co/codefuse-ai/F2LLM-v2-330M) on 0.95M Thai passages from FineWeb-2 and Wikipedia.
+- **Contrastive pairs:** 1.97M Thai query–document pairs.
+
+The script is `scripts/train_static_distill_contrastive.py`.
+
+**It is not zero-shot.** The pairs include the **train** splits of MIRACL, Mr. TyDi, MLDR and WebFAQ, and the teacher saw MTOP and XNLI. Counting both, 9 of the 15 tasks are in-domain, so the model is 40% zero-shot. Evaluation texts were filtered out of all training data.
+
+The leaderboard submission files (model metadata and result JSONs) are in [`mteb/`](mteb/).
+
 ## Benchmark (Release Build, 1 CPU Core, `dim=64`, `buckets=4096`)
 
 | Operation | Latency | Throughput |
